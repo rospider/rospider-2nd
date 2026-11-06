@@ -1,0 +1,13 @@
+# This repository tracks only the development environment.
+# Everything else in this folder (archive/, reference/, setting-jetson/, docs/info/, ws/) stays local.
+/*
+!/.gitignore
+!/README.md
+!/rospider
+!/docker/
+!/docs/
+/docs/*
+!/docs/ARCHITECTURE.md
+
+# Local settings for each PC, including the NVIDIA EULA answer.
+docker/.env

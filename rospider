@@ -1,0 +1,298 @@
+#!/usr/bin/env bash
+# ROSpider environment command. Run ./rospider help for usage.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DOCKER_DIR="$ROOT/docker"
+ENV_FILE="$DOCKER_DIR/.env"
+EXPECTED_DRIVER_BRANCH="580"
+EXPECTED_DRIVER="580.178.04"
+
+export HOST_UID="$(id -u)" HOST_GID="$(id -g)"
+
+FAILED=0
+pass() { printf '  [ OK ] %s\n' "$1"; }
+warn() { printf '  [WARN] %s\n' "$1"; }
+fail() {
+  printf '  [FAIL] %s\n' "$1"
+  [ $# -ge 2 ] && printf '         해결: %s\n' "$2"
+  FAILED=1
+}
+
+# ws/ is not tracked by git. Create it here, or Docker creates it owned by root on first mount.
+compose() {
+  mkdir -p "$ROOT/ws"
+  (cd "$DOCKER_DIR" && docker compose --profile isaac "$@")
+}
+
+eula_accepted() {
+  [ -f "$ENV_FILE" ] && grep -qx 'ACCEPT_EULA=Y' "$ENV_FILE" && grep -qx 'OMNI_KIT_ACCEPT_EULA=YES' "$ENV_FILE"
+}
+
+require_eula() {
+  eula_accepted && return 0
+  echo "NVIDIA EULA 동의가 필요합니다. 먼저 ./rospider setup 을 실행하세요." >&2
+  exit 1
+}
+
+require_image() {
+  docker image inspect "rospider-env:$1" >/dev/null 2>&1 && return 0
+  echo "rospider-env:$1 이미지가 없습니다. 먼저 ./rospider build $1 을 실행하세요." >&2
+  exit 1
+}
+
+allow_x11() {
+  if [ -n "${DISPLAY:-}" ] && command -v xhost >/dev/null 2>&1; then
+    xhost +local:docker >/dev/null 2>&1 || true
+  fi
+}
+
+# Host checks shared by setup and doctor.
+check_host() {
+  local os driver free_gb
+  os="$(. /etc/os-release 2>/dev/null; echo "${VERSION_ID:-unknown}")"
+  if [ "$os" = "22.04" ]; then pass "Ubuntu $os"; else warn "Ubuntu $os (검증한 호스트는 22.04)"; fi
+
+  if ! command -v nvidia-smi >/dev/null 2>&1 || ! driver="$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -1)"; then
+    fail "NVIDIA 드라이버를 사용할 수 없습니다" "sudo apt-get install -y nvidia-driver-${EXPECTED_DRIVER_BRANCH}-open 후 재부팅"
+  elif [ "$driver" = "$EXPECTED_DRIVER" ]; then
+    pass "NVIDIA 드라이버 $driver"
+  elif [ "${driver%%.*}" = "$EXPECTED_DRIVER_BRANCH" ]; then
+    warn "NVIDIA 드라이버 $driver (검증한 빌드는 $EXPECTED_DRIVER)"
+  else
+    fail "NVIDIA 드라이버 $driver (팀 표준은 ${EXPECTED_DRIVER_BRANCH} 계열)" "sudo apt-get install -y nvidia-driver-${EXPECTED_DRIVER_BRANCH}-open 후 재부팅"
+  fi
+
+  if ! command -v docker >/dev/null 2>&1; then
+    fail "Docker가 없습니다" "README의 Docker 설치 절차를 따르세요"
+    return
+  fi
+  if ! docker info >/dev/null 2>&1; then
+    fail "Docker를 사용할 수 없습니다" "sudo usermod -aG docker \$USER 후 다시 로그인, 또는 sudo systemctl start docker"
+    return
+  fi
+  pass "Docker $(docker version --format '{{.Server.Version}}')"
+
+  if docker compose version >/dev/null 2>&1; then
+    pass "Docker Compose $(docker compose version --short)"
+  else
+    fail "Docker Compose가 없습니다" "sudo apt-get install -y docker-compose-plugin"
+  fi
+
+  if docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q nvidia; then
+    pass "NVIDIA Container Toolkit 등록됨"
+  else
+    fail "Docker에 NVIDIA 런타임이 없습니다" "sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker"
+  fi
+
+  free_gb="$(df -BG --output=avail "$ROOT" | tail -1 | tr -dc '0-9')"
+  if [ "${free_gb:-0}" -ge 100 ]; then pass "디스크 여유 ${free_gb}GB"; else warn "디스크 여유 ${free_gb}GB (직접 빌드하려면 100GB 이상 권장)"; fi
+}
+
+cmd_setup() {
+  echo "호스트 점검"
+  check_host
+  [ "$FAILED" -eq 0 ] || { echo "위 문제를 해결한 뒤 다시 실행하세요."; exit 1; }
+
+  echo "NVIDIA EULA"
+  if eula_accepted; then
+    pass "이 PC에서 이미 동의함"
+  else
+    echo "  Isaac Sim을 쓰려면 NVIDIA의 Isaac Sim 라이선스(EULA)에 동의해야 합니다."
+    echo "  내용은 Isaac Sim 공식 문서에서 확인하세요. ROS 환경만 쓴다면 동의하지 않아도 됩니다."
+    local answer=""
+    read -r -p "  EULA 내용을 확인했고 동의합니까? (yes/no): " answer || answer=""
+    if [ "$answer" = "yes" ]; then
+      cat > "$ENV_FILE" <<ENVFILE
+# Local settings for this PC. Not committed.
+HOST_UID=$HOST_UID
+HOST_GID=$HOST_GID
+# NVIDIA EULA accepted by the user of this PC.
+ACCEPT_EULA=Y
+OMNI_KIT_ACCEPT_EULA=YES
+ENVFILE
+      chmod 600 "$ENV_FILE"
+      pass "docker/.env 에 기록함"
+    else
+      warn "동의하지 않음. ROS 환경만 사용할 수 있습니다."
+    fi
+  fi
+  echo "다음: ./rospider build ros   (Isaac까지 쓰려면 ./rospider build isaac)"
+}
+
+cmd_build() {
+  case "${1:-}" in
+    ros) compose build ros ;;
+    isaac) compose build isaac ;;
+    *) echo "사용법: ./rospider build {ros|isaac}" >&2; exit 2 ;;
+  esac
+}
+
+cmd_shell() {
+  require_image ros
+  allow_x11
+  if [ $# -gt 0 ]; then
+    compose run --rm -T ros bash -lc "$*"
+  else
+    compose run --rm ros
+  fi
+}
+
+cmd_isaac() {
+  require_eula
+  require_image isaac
+  allow_x11
+  if [ $# -gt 0 ]; then
+    compose run --rm -T isaac bash -lc "$*"
+  else
+    compose run --rm isaac
+  fi
+}
+
+cmd_train() {
+  require_eula
+  require_image isaac
+  if [ $# -eq 0 ]; then
+    echo "사용법: ./rospider train --task <태스크> [--num_envs N] [--max_iterations N]" >&2
+    echo "예시:   ./rospider train --task Isaac-Velocity-Flat-Anymal-C-v0 --num_envs 1024 --max_iterations 10" >&2
+    exit 2
+  fi
+  compose run --rm -T isaac "/opt/rospider/isaac-env/bin/python" \
+    /opt/rospider/IsaacLab/scripts/reinforcement_learning/rsl_rl/train.py --headless "$@"
+}
+
+check_ros_image() {
+  local out
+  if ! docker image inspect rospider-env:ros >/dev/null 2>&1; then
+    fail "rospider-env:ros 이미지가 없습니다" "./rospider build ros"
+    return
+  fi
+  out="$(compose run --rm -T ros bash -lc 'python3 --version; echo "distro=$ROS_DISTRO rmw=$RMW_IMPLEMENTATION"; command -v ros2; nvidia-smi --query-gpu=name --format=csv,noheader' 2>/dev/null)"
+  case "$out" in *"Python 3.10"*) pass "ROS: Python 3.10" ;; *) fail "ROS: Python 3.10이 아닙니다" "./rospider build ros" ;; esac
+  case "$out" in *"distro=humble rmw=rmw_cyclonedds_cpp"*) pass "ROS: Humble, CycloneDDS" ;; *) fail "ROS: 배포판 또는 미들웨어가 다릅니다" "./rospider build ros" ;; esac
+  case "$out" in *"/ros2"*) pass "ROS: ros2 명령 사용 가능" ;; *) fail "ROS: ros2 명령이 없습니다" "./rospider build ros" ;; esac
+  case "$out" in *NVIDIA*) pass "ROS 컨테이너에서 GPU 보임" ;; *) fail "ROS 컨테이너에서 GPU가 안 보입니다" "nvidia-ctk 설정과 드라이버를 확인하세요" ;; esac
+}
+
+check_isaac_image() {
+  local out line
+  if ! docker image inspect rospider-env:isaac >/dev/null 2>&1; then
+    warn "rospider-env:isaac 이미지가 없습니다 (Isaac을 쓰려면 ./rospider build isaac)"
+    return 1
+  fi
+  if eula_accepted; then pass "NVIDIA EULA 동의함"; else fail "NVIDIA EULA에 동의하지 않았습니다" "./rospider setup"; fi
+
+  out="$(compose run --rm -T isaac bash -c '"$ISAAC_PY" -I - <<PYCHECK
+import os, sys, importlib.metadata as m
+print("python=" + sys.version.split()[0])
+leak = [p for p in sys.path + os.environ.get("PYTHONPATH", "").split(":") if "python3.10" in p or "/opt/ros/" in p]
+print("leak=" + str(len(leak)))
+print("ros2=" + str(os.system("command -v ros2 >/dev/null") == 0))
+for n in ["isaacsim", "numpy", "packaging", "rsl-rl-lib", "tensordict"]:
+    print(n + "=" + m.version(n))
+import torch
+print("torch=" + torch.__version__)
+print("cuda=" + str(torch.cuda.is_available()))
+if torch.cuda.is_available():
+    print("gpu=" + torch.cuda.get_device_name(0))
+    print("sm120=" + str("sm_120" in torch.cuda.get_arch_list()))
+    print("op=" + str(bool((torch.rand(64, 64, device="cuda") @ torch.rand(64, 64, device="cuda")).sum().item() >= 0)))
+PYCHECK
+echo "pipcheck_begin"; "$ISAAC_PY" -m pip check 2>&1; echo "pipcheck_end"' 2>/dev/null)"
+
+  check_value() {
+    if printf '%s\n' "$out" | grep -qx "$1=$2"; then pass "Isaac: $3"; else fail "Isaac: $3 아님 ($(printf '%s\n' "$out" | grep -m1 "^$1=" || echo 값 없음))" "./rospider build isaac"; fi
+  }
+  check_value python 3.11.18 "Python 3.11.18"
+  check_value leak 0 "ROS Python 3.10 경로가 섞이지 않음"
+  check_value ros2 False "ros2 명령이 Isaac 환경에 잡히지 않음"
+  check_value isaacsim 5.1.0.0 "Isaac Sim 5.1.0.0"
+  check_value numpy 1.26.0 "numpy 1.26.0"
+  check_value packaging 23.0 "packaging 23.0"
+  check_value rsl-rl-lib 3.0.1 "rsl-rl-lib 3.0.1"
+  check_value tensordict 0.8.3 "tensordict 0.8.3"
+  check_value torch 2.7.0+cu128 "PyTorch 2.7.0+cu128"
+  check_value cuda True "CUDA 사용 가능"
+  check_value sm120 True "RTX 50 계열 커널(sm_120) 포함"
+  check_value op True "GPU 연산 성공"
+
+  local unknown
+  unknown="$(printf '%s\n' "$out" | sed -n '/^pipcheck_begin$/,/^pipcheck_end$/p' | grep -vE '^pipcheck_|^pin-pink 3\.1\.0 requires quadprog|^wheel 0\.48\.0 has requirement packaging|^fastapi 0\.115\.7 has requirement starlette')"
+  if [ -z "$unknown" ]; then pass "pip check: 알고 있는 경고 외 문제 없음"; else fail "pip check에 새 문제: $unknown" "docs/ARCHITECTURE.md 7번을 확인하세요"; fi
+}
+
+check_isaac_full() {
+  local log
+  log="$(mktemp)"
+  echo "실행 시험 (몇 분 걸릴 수 있습니다)"
+  compose run --rm -T isaac bash -c 'cd /tmp && "$ISAAC_PY" -I - <<PYRUN
+from isaacsim import SimulationApp
+app = SimulationApp({"headless": True})
+from isaacsim.core.api import World
+from isaacsim.core.api.objects import DynamicCuboid
+world = World(stage_units_in_meters=1.0)
+world.scene.add_default_ground_plane()
+cube = world.scene.add(DynamicCuboid(prim_path="/World/cube", name="cube", position=[0, 0, 1.0], size=0.1))
+world.reset()
+for _ in range(240):
+    world.step(render=False)
+z = float(cube.get_world_pose()[0][2])
+print("DOCTOR physics=" + str(0.0 < z < 0.5), flush=True)
+app.close()
+PYRUN' >"$log" 2>&1
+  if grep -q 'DOCTOR physics=True' "$log"; then pass "Isaac Sim headless 물리"; else fail "Isaac Sim headless 물리 실패" "로그: $log"; fi
+
+  compose run --rm -T isaac bash -c 'cd /tmp && "$ISAAC_PY" "$ISAACLAB_PATH/scripts/reinforcement_learning/rsl_rl/train.py" --task Isaac-Velocity-Flat-Anymal-C-v0 --headless --num_envs 64 --max_iterations 1; echo "DOCTOR train_exit=$?"' >"$log.train" 2>&1
+  if grep -q 'DOCTOR train_exit=0' "$log.train"; then pass "Isaac Lab 학습 1 iteration"; else fail "Isaac Lab 학습 실패" "로그: $log.train"; fi
+}
+
+cmd_doctor() {
+  local full=0
+  [ "${1:-}" = "--full" ] && full=1
+  echo "호스트"
+  check_host
+  if [ "$FAILED" -ne 0 ] && ! docker info >/dev/null 2>&1; then
+    echo "진단 실패: 위 항목을 해결하세요."
+    exit 1
+  fi
+  echo "ROS 환경"
+  check_ros_image
+  echo "Isaac 환경"
+  if check_isaac_image && [ "$full" -eq 1 ] && eula_accepted; then
+    check_isaac_full
+  fi
+  if [ "$FAILED" -eq 0 ]; then
+    echo "진단 통과"
+    [ "$full" -eq 1 ] || echo "Isaac Sim 실행과 학습까지 시험하려면 ./rospider doctor --full"
+  else
+    echo "진단 실패: 위 항목을 해결하세요."
+    exit 1
+  fi
+}
+
+usage() {
+  cat <<USAGE
+사용법: ./rospider <명령>
+
+  setup               호스트 점검, NVIDIA EULA 동의
+  build {ros|isaac}   이미지 빌드
+  shell [명령]        ROS 환경 (Python 3.10)
+  isaac [명령]        Isaac 환경 (Python 3.11, \$ISAAC_PY)
+  train <인자>        Isaac Lab rsl_rl 학습 (headless)
+  doctor [--full]     환경 진단 (--full: Isaac Sim 실행과 학습 시험 포함)
+  help                이 도움말
+USAGE
+}
+
+command="${1:-help}"
+[ $# -gt 0 ] && shift
+case "$command" in
+  setup) cmd_setup ;;
+  build) cmd_build "$@" ;;
+  shell) cmd_shell "$@" ;;
+  isaac) cmd_isaac "$@" ;;
+  train) cmd_train "$@" ;;
+  doctor) cmd_doctor "$@" ;;
+  help|-h|--help) usage ;;
+  *) echo "알 수 없는 명령: $command" >&2; usage >&2; exit 2 ;;
+esac
