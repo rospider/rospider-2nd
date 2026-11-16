@@ -1,0 +1,146 @@
+"""Core checks without ROS or Isaac: run with  python3 -m pytest src/rsp_policy_runner/test"""
+import json
+import math
+import pathlib
+import sys
+
+import numpy as np
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+from rsp_policy_runner.core import Contract, ObsBuilder, Safety, TripodPrior  # noqa: E402
+from rsp_policy_runner.perception import FrontScan, centerline_wz  # noqa: E402
+
+LEGS = ["LF", "LM", "LR", "RF", "RM", "RR"]
+NAMES = [f"{p}_{l}_joint" for p in ("coxa", "femur", "tibla") for l in LEGS]
+PRIOR = {"freq_hz": 1.0, "lift_femur": 0.5, "lift_tibia": 0.3, "swing_per_mps": 2.0, "swing_max": 0.4,
+         "turn_half_width": 0.25, "move_threshold": 0.03}
+
+
+def contract(tmp_path, front=False):
+    terms = [{"name": n, "dim": [d * 5], "scale": s, "clip": None, "history_length": 5}
+             for n, d, s in (("base_ang_vel", 3, None), ("projected_gravity", 3, None), ("velocity_commands", 3, None),
+                             ("joint_pos", 18, None), ("joint_vel", 18, 0.05), ("actions", 18, None), ("gait_phase", 2, None))]
+    if front:
+        terms.append({"name": "front_scan", "dim": [81 * 5], "scale": None, "clip": None, "history_length": 5})
+    d = {"joint_names": NAMES, "default_joint_pos": {n: 0.1 for n in NAMES}, "action": {"scale": 0.5},
+         "prior": PRIOR, "observation": {"history_length": 5, "terms": terms},
+         "obs_dim": sum(t["dim"][0] for t in terms), "policy_rate_hz": 50}
+    p = tmp_path / "policy.json"
+    p.write_text(json.dumps(d))
+    return Contract.load(p)
+
+
+def test_obs_layout_and_history(tmp_path):
+    c = contract(tmp_path)
+    assert c.obs_dim == 325
+    ob = ObsBuilder(c)
+    vals = {n: np.zeros(3) for n in ("base_ang_vel", "projected_gravity", "velocity_commands")}
+    vals.update({n: np.zeros(18) for n in ("joint_pos", "joint_vel", "actions")}, gait_phase=np.zeros(2))
+    vals["base_ang_vel"] = np.array([1.0, 2.0, 3.0])
+    o1 = ob.build(vals)
+    assert np.allclose(o1[:15], np.tile([1, 2, 3], 5))          # history filled with the first value
+    vals["base_ang_vel"] = np.array([4.0, 5.0, 6.0])
+    o2 = ob.build(vals)
+    assert np.allclose(o2[:15], [1, 2, 3] * 4 + [4, 5, 6])       # oldest first
+    vals["joint_vel"] = np.full(18, 10.0)
+    o3 = ob.build(vals)
+    start = 15 * 3 + 90
+    assert np.allclose(o3[start + 90 - 18:start + 90], 0.5)      # scale 0.05 applied
+
+
+def test_prior_tripod_and_direction():
+    pr = TripodPrior(NAMES, PRIOR)
+    out = [pr.step(0.02, np.array([0.15, 0.0, 0.0])) for _ in range(50)]   # one 1 Hz cycle
+    out = np.array(out)
+    fem = {l: out[:, NAMES.index(f"femur_{l}_joint")] for l in LEGS}
+    # tripods lift in opposite halves
+    assert np.corrcoef(fem["LF"], fem["RM"])[0, 1] > 0.99 and np.corrcoef(fem["LF"], fem["RF"])[0, 1] < -0.3
+    # while LF is lifted its coxa moves toward the front (left: negative = forward)
+    cox = out[:, NAMES.index("coxa_LF_joint")]
+    up = fem["LF"] > 0.1
+    assert np.mean(np.diff(cox)[up[1:]]) < 0
+    # no command: no motion, phase frozen
+    ph = pr.phase
+    assert np.allclose(pr.step(0.02, np.zeros(3)), 0.0) and pr.phase == ph
+
+
+def test_safety_rate_limit():
+    s = Safety(np.full(2, -1.0), np.full(2, 1.0), max_step=0.1)
+    s.apply(np.zeros(2), 0.02)
+    assert np.allclose(s.apply(np.array([5.0, -5.0]), 0.02), [0.1, -0.1])
+
+
+def test_front_scan_step():
+    xs = np.arange(0.10, 0.51, 0.05)
+    ys = np.arange(-0.20, 0.21, 0.05)
+    xy = np.array([(x, y) for y in ys for x in xs])
+    fs = FrontScan(xy, 0.05, 0.077)
+    # flat floor 0.077 below base, a 56 mm step starting at x = 0.30
+    pts = []
+    for x in np.arange(0.08, 0.53, 0.01):
+        for y in np.arange(-0.22, 0.23, 0.01):
+            pts.append((x, y, -0.077 + (0.056 if x >= 0.30 else 0.0)))
+    v = fs.update(np.array(pts), 0.0, 0.0, 0.0)
+    near = v[np.isclose(xy[:, 0], 0.15)]
+    far = v[np.isclose(xy[:, 0], 0.45)]
+    assert np.allclose(near, 0.0, atol=1e-6) and np.allclose(far, -0.056, atol=1e-6) and fs.unseen == 0.0
+
+
+def test_centerline():
+    assert centerline_wz(0.0, 0.0, None) == 0.0
+    assert centerline_wz(0.0, 0.0, 0.1) < 0          # left of the line: turn right
+    assert abs(centerline_wz(0.0, 0.0, 10.0)) <= 0.35 + 1e-9
+
+
+def test_servo_map_roundtrip_and_official_stance():
+    from rsp_policy_runner import servo_map
+    for j in servo_map.LEG_SERVOS:
+        for a in (-0.5, 0.0, 0.3):
+            assert abs(servo_map.pulse_to_rad(j, servo_map.rad_to_pulse(j, a)) - a) <= servo_map.RAD_PER_TICK
+    # official standing pose (action group 01, docs/jetson/JETSON_SETUP.md) has the stance signs
+    pose01 = {3: 305, 4: 693, 5: 441, 6: 561, 18: 437}
+    a = servo_map.angles_from_pulses(pose01)
+    assert a["femur_LF_joint"] > 0.5 and a["femur_RF_joint"] > 0.5
+    assert a["coxa_LF_joint"] > 0 and a["coxa_RF_joint"] < 0 and a["coxa_RR_joint"] > 0
+
+
+def test_front_scan_from_synthetic_depth():
+    """Camera 0.30 m above the ground looking 47 deg down (an arm pose from tools/camera_coverage.py),
+    floor and a 56 mm step from x = 0.40 m; grid as v3V2 (x0 0.42). Depth image -> points -> map."""
+    from rsp_policy_runner.perception import depth_to_points
+    th = math.radians(47.0)
+    zc = np.array([math.cos(th), 0.0, -math.sin(th)])
+    xc = np.array([0.0, -1.0, 0.0])
+    R = np.stack([xc, np.cross(zc, xc), zc], axis=1)        # optical -> base (columns x, y, z)
+    c = np.array([0.09, 0.0, 0.22])
+    W, H, fx = 160, 120, 120.0
+    v, u = np.mgrid[0:H, 0:W]
+    rays = np.stack(((u - W / 2) / fx, (v - H / 2) / fx, np.ones_like(u, dtype=float)), axis=-1) @ R.T
+    depth = np.full((H, W), np.nan)
+    for h, cond in ((-0.077 + 0.056, lambda x: x >= 0.40), (-0.077, lambda x: x < 0.40)):
+        s = (h - c[2]) / rays[..., 2]
+        x = c[0] + s * rays[..., 0]
+        ok = (s > 0) & cond(x) & np.isnan(depth)
+        depth[ok] = s[ok]                                     # optical z = s (ray z component 1)
+    pts = depth_to_points(depth, fx, fx, W / 2, H / 2, stride=1, z_max=2.0) @ R.T + c
+    xs, ys = np.linspace(0.22, 0.62, 9), np.linspace(-0.20, 0.20, 9)
+    xy = np.array([(x, y) for y in ys for x in xs])
+    fs = FrontScan(xy, 0.05, 0.077)
+    val = fs.update(pts, 0.0, 0.0, 0.0)
+    seen = np.isfinite(fs.seen_t) & (fs.seen_t == 0.0)
+    near = seen & (xy[:, 0] < 0.38)
+    far = seen & (xy[:, 0] > 0.41)
+    assert near.sum() > 10 and far.sum() > 10
+    assert np.allclose(val[near], 0.0, atol=2e-3) and np.allclose(val[far], -0.056, atol=2e-3)
+
+
+def test_servo_step_limit_follows_policy_rate():
+    """The step limit must not cut the tripod prior at any policy rate (18 Hz: femur peak
+    0.5 * 2 pi rad/s = 41 pulses per tick; the old fixed 30 cut it)."""
+    import math
+    from rsp_policy_runner import servo_map
+    for hz in (50.0, 18.181818):
+        prior_peak = 0.5 * 2 * math.pi / hz / servo_map.RAD_PER_TICK
+        assert servo_map.max_pulse_step(hz) > prior_peak
+    assert servo_map.max_pulse_step(50.0) == 28
+    assert servo_map.max_pulse_step(18.181818) == 77

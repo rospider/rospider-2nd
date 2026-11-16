@@ -1,0 +1,21 @@
+# colcon settings. compose sets COLCON_DEFAULTS_FILE to this file, so plain `colcon build`
+# in the ROS container builds every package under src/ and keeps all output in ws/.
+#
+# From third_party/ only the official message packages we need are listed, one directory
+# each. The rest of the Hiwonder stack needs the real robot, and third_party/rospider-rl's
+# ROS packages (Gazebo, mapping) are not used.
+# To use another official package, add its directory to all three lists.
+build:
+  base-paths:
+    - /home/dev/rospider/src
+    - /home/dev/rospider/third_party/hiwonder-rospider/src/driver/servo_controller_msgs
+    - /home/dev/rospider/third_party/hiwonder-rospider/src/driver/ros_robot_controller_msgs
+  symlink-install: true
+list:
+  base-paths:
+    - /home/dev/rospider/src
+    - /home/dev/rospider/third_party/hiwonder-rospider/src/driver/servo_controller_msgs
+    - /home/dev/rospider/third_party/hiwonder-rospider/src/driver/ros_robot_controller_msgs
+test:
+  base-paths:
+    - /home/dev/rospider/src

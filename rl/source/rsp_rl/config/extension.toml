@@ -1,0 +1,13 @@
+[package]
+version = "0.0.1"
+title = "ROSpider training layer"
+description = "Isaac Lab tasks, compatibility layer, export and evaluation for ROSpider"
+keywords = ["isaaclab", "locomotion", "hexapod"]
+
+[dependencies]
+"isaaclab" = {}
+"isaaclab_tasks" = {}
+"isaaclab_rl" = {}
+
+[[python.module]]
+name = "rsp_rl"

@@ -52,6 +52,7 @@ COPY rospider_env.sh /etc/profile.d/10-rospider.sh
 RUN echo 'source /etc/profile.d/10-rospider.sh' >> /home/${USERNAME}/.bashrc
 
 USER ${USERNAME}
+# compose overrides this with /home/dev/rospider/ws (the repository's ws/).
 WORKDIR /home/${USERNAME}/ws
 CMD ["/bin/bash"]
 
@@ -135,5 +136,6 @@ ENTRYPOINT ["/usr/bin/env"]
 # Isaac talks to ROS through its own Humble libraries, built for Python 3.11.
 ENV LD_LIBRARY_PATH=/opt/rospider/isaac-env/lib/python3.11/site-packages/isaacsim/exts/isaacsim.ros2.bridge/humble/lib
 
+# compose overrides this with /home/dev/rospider/ws (the repository's ws/).
 WORKDIR /home/${USERNAME}/ws
 CMD ["/bin/bash"]

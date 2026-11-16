@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>rsp_sim_io</name>
+  <version>0.0.1</version>
+  <description>Isaac Sim side that imitates the official ROSpider topics: servo model, joint readback limits, IMU.</description>
+  <maintainer email="danny20049090@gmail.com">donghee</maintainer>
+  <license>Proprietary (internal use)</license>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>servo_controller_msgs</exec_depend>
+  <exec_depend>ros_robot_controller_msgs</exec_depend>
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

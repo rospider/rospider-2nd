@@ -10,7 +10,7 @@ services:
         UID: "${HOST_UID:-1000}"
         GID: "${HOST_GID:-1000}"
     image: rospider-env:ros
-    container_name: rospider-ros
+    container_name: rospider-env-ros
     stdin_open: true
     tty: true
     # DDS discovery needs the host network. Traffic stays on localhost by default so
@@ -26,10 +26,15 @@ services:
       - ROS_LOCALHOST_ONLY=${ROS_LOCALHOST_ONLY:-1}
       - IGN_IP=${IGN_IP:-127.0.0.1}
       - RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+      - COLCON_DEFAULTS_FILE=/home/dev/rospider/colcon_defaults.yaml
     volumes:
-      - ../ws:/home/dev/ws
+      # The whole repository. Sources are in src/ and rl/; build and training output go
+      # to ws/ (not committed), which is the working directory.
+      - ..:/home/dev/rospider
+      # Shell setup, mounted over the copy in the image so changes apply without a rebuild.
+      - ./rospider_env.sh:/etc/profile.d/10-rospider.sh:ro
       - /tmp/.X11-unix:/tmp/.X11-unix:rw
-    working_dir: /home/dev/ws
+    working_dir: /home/dev/rospider/ws
     command: /bin/bash
 
   isaac:
@@ -42,7 +47,7 @@ services:
         UID: "${HOST_UID:-1000}"
         GID: "${HOST_GID:-1000}"
     image: rospider-env:isaac
-    container_name: rospider-isaac
+    container_name: rospider-env-isaac
     stdin_open: true
     tty: true
     network_mode: host
@@ -57,18 +62,26 @@ services:
       - ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0}
       - ROS_LOCALHOST_ONLY=${ROS_LOCALHOST_ONLY:-1}
       - RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+      # Lets the Isaac URDF importer resolve package:// mesh paths: rsp_description in src/,
+      # and the official rospider_description (meshes for rospider.urdf / rospider_walk.urdf)
+      # in third_party/. Without it the import succeeds but the meshes are silently missing.
+      - ROS_PACKAGE_PATH=/home/dev/rospider/src:/home/dev/rospider/third_party/hiwonder-rospider/src/simulations
       # Set per PC in docker/.env. Empty means the EULA has not been accepted.
       - ACCEPT_EULA=${ACCEPT_EULA:-}
       - OMNI_KIT_ACCEPT_EULA=${OMNI_KIT_ACCEPT_EULA:-}
     volumes:
-      - ../ws:/home/dev/ws
+      # The whole repository. Sources are in src/ and rl/; build and training output go
+      # to ws/ (not committed), which is the working directory.
+      - ..:/home/dev/rospider
+      # Shell setup, mounted over the copy in the image so changes apply without a rebuild.
+      - ./rospider_env.sh:/etc/profile.d/10-rospider.sh:ro
       - /tmp/.X11-unix:/tmp/.X11-unix:rw
       # Keep first-run caches so a new container does not repeat the slow start.
       - isaac-cache-ov:/home/dev/.cache/ov
       - isaac-cache-nv:/home/dev/.nv
       - isaac-logs:/home/dev/.nvidia-omniverse
       - isaac-data:/home/dev/.local/share/ov
-    working_dir: /home/dev/ws
+    working_dir: /home/dev/rospider/ws
     command: /bin/bash
 
 volumes:

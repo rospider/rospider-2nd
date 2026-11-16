@@ -1,0 +1,28 @@
+# robot_localization EKF for ROSpider (docs/design/v5-plan.md F2).
+# Leg odometry gives vx and vy only; the IMU gives the yaw rate only.
+#  - IMU yaw is not fused: without a magnetometer the filter's yaw is the integrated gyro, so
+#    yaw and yaw rate together would count the same gyro twice.
+#  - Accelerations are not fused: every step puts a shock on the accelerometer.
+#  - The leg odometry is stamped at the middle of its segment, about 0.1-0.2 s in the past;
+#    smooth_lagged_data lets the filter take it at that time (parameter read in the humble
+#    source, its behaviour not yet checked on a recording).
+# Values are proposals to be checked in simulation first.
+ekf_filter_node:
+  ros__parameters:
+    frequency: 30.0
+    two_d_mode: true
+    publish_tf: true
+    odom_frame: odom
+    base_link_frame: base_footprint
+    world_frame: odom
+    smooth_lagged_data: true
+    history_length: 1.0
+    odom0: /leg_odom
+    #              x      y      z      roll   pitch  yaw    vx    vy    vz     vroll  vpitch vyaw   ax     ay     az
+    odom0_config: [false, false, false, false, false, false, true, true, false, false, false, false, false, false, false]
+    odom0_queue_size: 10
+    odom0_twist_rejection_threshold: 5.0
+    imu0: /imu
+    imu0_config:  [false, false, false, false, false, false, false, false, false, false, false, true, false, false, false]
+    imu0_queue_size: 20
+    imu0_remove_gravitational_acceleration: true

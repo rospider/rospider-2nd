@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>rsp_description</name>
+  <version>0.1.0</version>
+  <description>ROSpider robot description: measured-mass URDF (used) and the rospider-rl original (comparison).</description>
+  <maintainer email="danny20049090@gmail.com">donghee</maintainer>
+  <license>Proprietary (internal use; meshes derived from Hiwonder ROSpider)</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <exec_depend>urdf</exec_depend>
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

@@ -1,0 +1,89 @@
+# ROSpider hardware values used by scripts/build_models.py.
+# Every value says where it comes from. "measured" = 2026-11-03 teardown
+# (local/info/실측무게, docs/issues/official-urdf-mass-errors.md); "spec" = Hiwonder
+# product page; "cad" = official URDF / CAD; "donghee" = rospider/rospider @ 24e7865
+# (ws/src/rospider_sim_description/rospider_sim_description/hardware.py, servo_map.py,
+# rl/rospider_rl/robot.py).
+
+total_mass: 3.253            # kg, measured whole robot (confirmed 2026-11-07)
+
+servos:                      # spec: stall torque, no-load speed. mass: measured 59 g for HX-35H
+  HX-35H:  {mass: 0.059,  stall: 3.43, continuous: 2.45, velocity: 5.82, size: [0.045, 0.024, 0.035]}
+  HTS-20H: {mass: 0.058,  stall: 1.96, continuous: 1.96, velocity: 5.82, size: [0.0544, 0.0455, 0.020]}
+  HX-12H:  {mass: 0.0363, stall: 1.18, continuous: 1.18, velocity: 5.24, size: [0.0352, 0.031, 0.0262]}
+# Which servo drives which joint: donghee (found from servo cases in the official CAD
+# meshes). Leg servos HX-35H also stated in rospider-rl rospider_asset.py (2026-11-05).
+# Not yet checked against the labels on the real servos.
+joint_servo:
+  leg: HX-35H
+  joint1: HTS-20H
+  joint2: HX-35H
+  joint3: HX-12H
+  joint4: HX-12H
+  joint5: HX-12H
+  r_joint: HX-12H
+
+# Servo bodies, link frame [m] (donghee, servo_locate.py on the CAD meshes; the output
+# shaft lines up with the joint origin). The coxa servos sit in the body.
+servo_bodies:
+  - {link: base_link, servo: HX-35H, xyz: [-0.0740, -0.0433, 0.0175]}
+  - {link: base_link, servo: HX-35H, xyz: [-0.0741,  0.0434, 0.0176]}
+  - {link: base_link, servo: HX-35H, xyz: [ 0.0117, -0.0626, 0.0172]}
+  - {link: base_link, servo: HX-35H, xyz: [ 0.0116,  0.0626, 0.0172]}
+  - {link: base_link, servo: HX-35H, xyz: [ 0.0969, -0.0425, 0.0175]}
+  - {link: base_link, servo: HX-35H, xyz: [ 0.0971,  0.0426, 0.0176]}
+  - {link: base_link, servo: HTS-20H, xyz: [0.0549, 0.0, 0.0475], arm: true}
+  - {link: femur_*,   servo: HX-35H, xyz: [0.0110, 0.0, 0.0]}
+  - {link: tibla_*,   servo: HX-35H, xyz: [0.0108, 0.0, 0.0]}
+  - {link: link1,     servo: HX-35H, xyz: [-0.0004, -0.0003, 0.0321], arm: true}
+  - {link: link2,     servo: HX-12H, xyz: [0.0005, -0.0007, 0.0708], arm: true}
+  - {link: link3,     servo: HX-12H, xyz: [0.0005,  0.0005, 0.0708], arm: true}
+  - {link: link4,     servo: HX-12H, xyz: [0.0081, 0.0016, 0.0408], arm: true}
+  - {link: gripper_link, servo: HX-12H, xyz: [0.0086, 0.0053, 0.0346], arm: true}
+
+# Leg parts without servos, measured. One leg measured 201 g (3 parts + 2 servos); the
+# parts add up to 4 g less, so they are scaled up to match (same as rospider-rl).
+leg_parts: {coxa: 0.014, femur: 0.027, tibla: 0.038}
+leg_total: 0.201
+foot_mass: 0.001             # end_* placeholder; the real foot is part of the tibia
+foot_radius: 0.009           # donghee: sphere fitted to the official tibia mesh tip
+
+arm_total: 0.402             # measured, arm with its 6 servos (incl. the joint1 servo)
+arm_links: [link1, link2, link3, link4, link5, gripper_link, r_link, l_link, l_in_link, l_out_link, r_in_link, r_out_link]
+
+# Parts placed in base_link [kg, link-frame centre m, box size m]
+payload:
+  battery: {mass: 0.254, xyz: [0.011, 0.0, 0.014],  size: [0.086, 0.060, 0.021]}    # measured mass; place: donghee (manual 1.3.1.2)
+  jetson:  {mass: 0.176, xyz: [-0.040, 0.0, 0.065], size: [0.103, 0.0905, 0.0348]} # spec Orin Nano dev kit; place: donghee
+  camera_cable: {mass: 0.022, xyz: [0.03, 0.0, 0.08], size: [0.05, 0.02, 0.01]}    # measured mass; place: guess
+# The rest (control board, wiring, plates, screws, shell) = total - everything else,
+# spread over the body box at the CAD body centre of mass. Not measured.
+body_box: [0.2228, 0.1342, 0.0928]
+
+# Arm pose for walking ("forward", camera looks ahead), servo pulses (donghee servo_map
+# ARM_POSES, from the official joystick_control.py). 500 = 0 rad, 1000 pulses = 240 deg,
+# arm servos all have positive direction (servo_controller.yaml min < max).
+arm_walk_pulses: {joint1: 500, joint2: 810, joint3: 180, joint4: 150, joint5: 500, r_joint: 500}
+
+# Standing pose, official 70 mm stance (donghee robot.py OFFICIAL_STANCE: joint angles
+# read from the official stack's /joint_states, 2026-10-24). The official firmware pose
+# is build_in_pose.py DEFAULT_POSE (INITIAL_HEIGHT 70 mm).
+stance:
+  coxa_LF_joint: 0.121
+  coxa_LM_joint: 0.0
+  coxa_LR_joint: -0.117
+  coxa_RF_joint: -0.117
+  coxa_RM_joint: 0.0
+  coxa_RR_joint: 0.121
+  femur_LF_joint: 0.758
+  femur_LM_joint: 0.762
+  femur_LR_joint: 0.758
+  femur_RF_joint: 0.754
+  femur_RM_joint: 0.758
+  femur_RR_joint: 0.754
+  tibla_LF_joint: -0.649
+  tibla_LM_joint: -0.687
+  tibla_LR_joint: -0.649
+  tibla_RF_joint: -0.653
+  tibla_RM_joint: -0.691
+  tibla_RR_joint: -0.653

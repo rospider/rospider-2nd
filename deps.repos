@@ -1,0 +1,13 @@
+# External repositories, pinned to exact commits. Fetched into third_party/ (not committed).
+#   ./rospider deps            (uses git on the host, so private repos use your git login)
+#   vcs import third_party < deps.repos   (equivalent, with vcstool)
+# Do not edit code inside third_party/. Wrap or generate on our side instead.
+repositories:
+  rospider-rl:
+    type: git
+    url: https://github.com/rospider/rospider-rl.git
+    version: 649af6ba2bb5b44402f177520274af11ab74f812
+  hiwonder-rospider:
+    type: git
+    url: https://github.com/Hiwonder/ROSpider.git
+    version: 490080f9bb03e702ba87c843c730c6866877cc17

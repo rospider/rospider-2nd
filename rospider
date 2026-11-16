@@ -19,7 +19,8 @@ fail() {
   FAILED=1
 }
 
-# ws/ is not tracked by git. Create it here, or Docker creates it owned by root on first mount.
+# ws/ (build and training output) is not tracked by git. Create it here, or Docker
+# creates it owned by root on first mount.
 compose() {
   mkdir -p "$ROOT/ws"
   (cd "$DOCKER_DIR" && docker compose --profile isaac "$@")
@@ -117,7 +118,12 @@ ENVFILE
       warn "동의하지 않음. ROS 환경만 사용할 수 있습니다."
     fi
   fi
-  echo "다음: ./rospider build ros   (Isaac까지 쓰려면 ./rospider build isaac)"
+  echo "다음: ./rospider deps, ./rospider build ros   (Isaac까지 쓰려면 ./rospider build isaac)"
+}
+
+cmd_deps() {
+  command -v git >/dev/null 2>&1 || { echo "git이 없습니다: sudo apt-get install -y git" >&2; exit 1; }
+  python3 -I "$ROOT/tools/fetch_deps.py" "$ROOT/deps.repos" "$ROOT/third_party"
 }
 
 cmd_build() {
@@ -157,8 +163,27 @@ cmd_train() {
     echo "예시:   ./rospider train --task Isaac-Velocity-Flat-Anymal-C-v0 --num_envs 1024 --max_iterations 10" >&2
     exit 2
   fi
-  compose run --rm -T isaac "/opt/rospider/isaac-env/bin/python" \
+  mkdir -p "$ROOT/data"
+  # Isaac Lab writes logs/ relative to the working directory, so results land in data/logs/.
+  compose run --rm -T -w /home/dev/rospider/data isaac "/opt/rospider/isaac-env/bin/python" \
     /opt/rospider/IsaacLab/scripts/reinforcement_learning/rsl_rl/train.py --headless "$@"
+}
+
+# Runs a third_party/rospider-rl script through rl/scripts/rospider_rl.sh.
+# RS_* and RSP_* variables on the host are passed into the container.
+cmd_rl() {
+  require_eula
+  require_image isaac
+  if [ $# -eq 0 ]; then
+    echo "사용법: ./rospider rl <rospider-rl 스크립트> [인자]" >&2
+    echo "예시:   ./rospider rl scripts/import_legs_usd.py" >&2
+    echo "        RSP_WEIGHTS=third_party/rospider-rl/rl/results/set_weights.env ./rospider rl train.py --task Rospider-Stairs-v0 --headless" >&2
+    exit 2
+  fi
+  local eargs=() v
+  for v in $(compgen -v | grep -E '^RSP?_'); do eargs+=(-e "$v=${!v}"); done
+  mkdir -p "$ROOT/data"
+  compose run --rm -T "${eargs[@]}" isaac /home/dev/rospider/rl/scripts/rospider_rl.sh "$@"
 }
 
 check_ros_image() {
@@ -275,10 +300,12 @@ usage() {
 사용법: ./rospider <명령>
 
   setup               호스트 점검, NVIDIA EULA 동의
+  deps                외부 저장소를 deps.repos의 커밋으로 받기 (third_party/)
   build {ros|isaac}   이미지 빌드
   shell [명령]        ROS 환경 (Python 3.10)
   isaac [명령]        Isaac 환경 (Python 3.11, \$ISAAC_PY)
   train <인자>        Isaac Lab rsl_rl 학습 (headless)
+  rl <스크립트> [인자] rospider-rl 스크립트 실행 (실측 URDF, 결과는 data/)
   doctor [--full]     환경 진단 (--full: Isaac Sim 실행과 학습 시험 포함)
   help                이 도움말
 USAGE
@@ -288,10 +315,12 @@ command="${1:-help}"
 [ $# -gt 0 ] && shift
 case "$command" in
   setup) cmd_setup ;;
+  deps) cmd_deps ;;
   build) cmd_build "$@" ;;
   shell) cmd_shell "$@" ;;
   isaac) cmd_isaac "$@" ;;
   train) cmd_train "$@" ;;
+  rl) cmd_rl "$@" ;;
   doctor) cmd_doctor "$@" ;;
   help|-h|--help) usage ;;
   *) echo "알 수 없는 명령: $command" >&2; usage >&2; exit 2 ;;

@@ -1,0 +1,11 @@
+# rsp_policy_runner parameters. policy_dir = folder written by rl/scripts/export_policy.py.
+rsp_policy_runner:
+  ros__parameters:
+    policy_dir: ""
+    enabled: false          # stays off until someone turns it on deliberately
+    joint_source: readback  # readback: /joint_states | command: last target
+    imu_frame: base         # base: /imu already in base_link | imu: rotate by imu_yaw_rad
+    imu_yaw_rad: -1.5708    # official URDF imu_joint yaw (to be checked on the robot)
+    lowpass_hz: 0.0         # training had none; raise only if the servos chatter
+    input_timeout: 0.2      # s without IMU / joint states -> stance, gait clock stopped
+    obs_log: ""

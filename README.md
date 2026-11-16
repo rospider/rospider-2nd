@@ -11,6 +11,7 @@ ROSpider 팀이 같은 환경에서 시뮬레이션과 강화학습을 할 수 �
 
 ```bash
 ./rospider setup          # 호스트 점검, NVIDIA EULA 동의
+./rospider deps           # 외부 저장소 받기 (third_party/)
 ./rospider build ros      # ROS 이미지 빌드
 ./rospider build isaac    # Isaac 이미지 빌드 (오래 걸립니다)
 ./rospider doctor --full  # 환경 진단과 실행 시험
@@ -33,6 +34,43 @@ ROSpider 팀이 같은 환경에서 시뮬레이션과 강화학습을 할 수 �
 | Isaac | 3.11 | Isaac Sim 5.1, Isaac Lab 2.3.1, PyTorch 2.7.0, CUDA 12.8 | 사용 가능 (headless로 확인) |
 
 Python이 두 개인 것은 의도된 구성입니다. Humble은 3.10, Isaac Sim 5.1은 3.11이 필요합니다. [이유 보기](docs/ARCHITECTURE.md#1-python은-310과-311을-둘-다-쓴다)
+
+## 폴더 구조
+
+소스와 생성물을 나눕니다. git은 소스만 추적합니다. [이유 보기](docs/ARCHITECTURE.md#10-소스와-생성물을-나눈다)
+
+```text
+rospider/
+├── rospider               환경 명령 (./rospider help)
+├── deps.repos             외부 저장소 주소와 고정 커밋 (vcstool 형식)
+├── colcon_defaults.yaml   colcon 설정 (src/ 전체 + 공식 메시지 패키지 2개)
+├── docker/                이미지, compose, 셸 설정, DDS 설정
+├── docs/
+│   ├── ARCHITECTURE.md    설계 결정
+│   ├── design/            설계안 (계단 학습 재설계)
+│   ├── experiments/       실험 기록
+│   ├── jetson/            젯슨 세팅 기록
+│   └── issues/            문제 기록 (URDF 점검·질량, 젯슨 변경 내역)
+├── src/                   ROS 2 패키지 (rsp_*)
+│   ├── rsp_description/   URDF (공식 모델에서 생성: 전체 rospider, 보행 rospider_walk), 하드웨어 값
+│   ├── rsp_policy_runner/ 정책 노드 (뼈대)
+│   ├── rsp_sim_io/        시뮬에서 공식 토픽 흉내 (뼈대)
+│   └── rsp_bringup/       launch, 설정 (뼈대)
+├── rl/                    학습 계층, Isaac Lab 확장 형식 (ROS 패키지 아님)
+│   ├── scripts/           실행 스크립트
+│   └── source/rsp_rl/     pip로 설치하는 패키지
+├── tools/
+│   ├── fetch_deps.py      deps.repos대로 외부 저장소 받기
+│   └── jetson/            젯슨 서보 읽기·시험 도구 (실물을 움직이는 도구 포함, 승인 후 사용)
+│
+│  아래는 git 제외
+├── third_party/           ./rospider deps로 받은 외부 저장소 (고치지 않음)
+├── ws/                    colcon 빌드 결과
+├── data/                  학습 결과 (USD, 체크포인트, 텐서보드, 평가)
+└── local/                 이 PC에만 두는 참고 자료 (기존 저장소, 메모)
+```
+
+컨테이너 안에서는 저장소가 `~/rospider`로 보이고, `~/rospider/ws`에서 시작합니다.
 
 ## 준비물
 
@@ -83,11 +121,11 @@ docker run --rm --gpus all ubuntu:22.04 nvidia-smi
 ./rospider shell
 ```
 
-자체 패키지는 `ws/src/`에 넣습니다. 호스트의 `ws/`가 컨테이너의 `/home/dev/ws`로 연결되므로, 컨테이너를 지워도 코드는 남습니다.
+패키지는 `src/`에 넣습니다. 컨테이너는 `~/rospider/ws`에서 시작하고, `colcon build`만 실행하면 [colcon_defaults.yaml](colcon_defaults.yaml) 설정에 따라 `src/`의 모든 패키지와 필요한 공식 메시지 패키지를 빌드합니다. 빌드 결과는 `ws/`에만 생기고, 새 셸을 열면 자동으로 불러옵니다.
 
 ```bash
-cd ~/ws
-colcon build --symlink-install
+colcon build
+source install/setup.bash
 ```
 
 ## Isaac 환경 사용
@@ -100,7 +138,34 @@ Isaac Sim을 실행하려면 PC마다 NVIDIA EULA에 동의해야 합니다. `./
 ./rospider train --task Isaac-Velocity-Flat-Anymal-C-v0 --num_envs 1024 --max_iterations 10
 ```
 
-결과는 `ws/logs/`에 저장됩니다. `pip check`에 나오는 경고 3건은 [알고 있는 경고](docs/ARCHITECTURE.md#7-isaac-lab을-설치할-때-예외를-둔다)입니다.
+결과는 `data/logs/`에 저장됩니다. `pip check`에 나오는 경고 3건은 [알고 있는 경고](docs/ARCHITECTURE.md#7-isaac-lab을-설치할-때-예외를-둔다)입니다.
+
+## ROSpider 학습
+
+학습 코드는 `third_party/rospider-rl`을 고치지 않고 씁니다. `./rospider rl`이 [rl/scripts/rospider_rl.sh](rl/scripts/rospider_rl.sh)를 거쳐 실행합니다. 이 스크립트는 다음을 맞춥니다.
+
+- **로봇 모델:** 실측 URDF(`rospider_measured`)를 씁니다. 원본과 비교하려면 `RSP_MODEL=rospider_original`을 줍니다.
+- **결과 위치:** 모두 `data/`에 저장합니다.
+- **설정 전달:** 호스트의 `RS_*` 환경변수를 컨테이너로 넘깁니다. `RSP_WEIGHTS`로 설정 파일을 줄 수도 있습니다.
+
+```bash
+./rospider deps                                   # third_party/ 받기 (처음 한 번)
+./rospider rl scripts/import_legs_usd.py          # URDF → data/usd/rospider_measured.usd
+./rospider rl train.py --task Rospider-Flat-v0 --headless --num_envs 2048 --max_iterations 1200
+```
+
+평지 학습 뒤에는 실제 계단 세트장 지형으로 이어서 학습합니다. 이 지형은 오르막 4단, 참, 내리막 4단이 한 덩어리입니다. [rl/scripts/stairs_rounds.sh](rl/scripts/stairs_rounds.sh)가 라운드마다 앞 라운드의 마지막 체크포인트에서 이어 학습하고, 세트장 평가까지 합니다. 보상 설정은 rospider-rl의 11/07 최종값(`set_weights.env`)을 씁니다.
+
+```bash
+rl/scripts/stairs_rounds.sh 13 1200     # 13라운드 x 1,200 iteration, 결과는 data/outputs/stairs_rounds/
+touch data/outputs/stairs_rounds/STOP   # 현재 라운드가 끝나면 멈춤. 다시 실행하면 이어서 진행
+```
+
+| `data/` 안 | 내용 |
+| --- | --- |
+| `usd/` | URDF에서 만든 USD |
+| `logs/rsl_rl/<실험>/<날짜>/` | 체크포인트(`model_*.pt`), 텐서보드, 설정 기록 |
+| `logs/eval_*.npz` | 계단 평가 결과 |
 
 ## Isaac과 ROS 연결
 

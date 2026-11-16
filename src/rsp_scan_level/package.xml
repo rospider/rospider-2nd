@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>rsp_scan_level</name>
+  <version>0.0.1</version>
+  <description>Levels the 2D lidar scan of a walking ROSpider: per-beam tilt correction from the IMU and removal of beams that hit the floor.</description>
+  <maintainer email="danny20049090@gmail.com">donghee</maintainer>
+  <license>Proprietary (internal use)</license>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

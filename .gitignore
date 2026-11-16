@@ -1,13 +1,17 @@
-# This repository tracks only the development environment.
-# Everything else in this folder (archive/, reference/, setting-jetson/, docs/info/, ws/) stays local.
-/*
-!/.gitignore
-!/README.md
-!/rospider
-!/docker/
-!/docs/
-/docs/*
-!/docs/ARCHITECTURE.md
+# Tracked: everything in this repository except the folders below.
+#   local/        reference material on this PC only (old repositories, notes)
+#   third_party/  external repositories, fetched by ./rospider deps from deps.repos
+#   ws/           colcon build output (build/, install/, log/)
+#   data/         training output (USD, checkpoints, TensorBoard, evaluation)
+/local/
+/third_party/
+/ws/
+/data/
 
 # Local settings for each PC, including the NVIDIA EULA answer.
 docker/.env
+
+# Python leftovers.
+__pycache__/
+*.py[cod]
+*.egg-info/
