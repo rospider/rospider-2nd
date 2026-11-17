@@ -9,7 +9,7 @@
 cd "$(dirname "$0")/../.."
 IT="${1:-1200}"
 SEEDS="${2:-1 2 3}"
-OUT=data/outputs/v5/main
+OUT="${V5_OUT:-data/outputs/v5/main}"   # V5_OUT: another folder for a repeat with changed defaults
 C=/home/dev/rospider
 LOGS=data/logs/rsl_rl/rsp_mixed_v5
 N010=data/outputs/v5/start/model_21578_n010.pt
@@ -20,7 +20,7 @@ TRAIN="RSP_RISER=0.030,0.070 RSP_V4_MIX=0.40,0.10,0.15,0.05,0.30 RS_SET_LO=0.056
 for seed in $SEEDS; do
   [ -f $OUT/s$seed.done ] && continue
   if [ ! -f $OUT/s$seed.pt ]; then
-    ws=$LOGS/ws_main_s$seed; mkdir -p $ws; cp $N010 $ws/model_0.pt
+    ws=$LOGS/ws_$(basename $OUT)_s$seed; mkdir -p $ws; cp $N010 $ws/model_0.pt
     say "seed $seed: train $IT iterations"
     # shellcheck disable=SC2086
     env $COMMON $TRAIN ./rospider rl rl/scripts/train.py --task Rsp-Mixed-v5 --headless --num_envs 2048 \

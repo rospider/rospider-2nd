@@ -1,0 +1,40 @@
+# Bus servos of the legs: how a joint angle [rad] becomes a servo pulse.
+#
+#   pulse = center + offset + direction * angle / (range_deg / ticks, in rad)
+#
+# Read by rsp_policy_runner (servo_map.py). Source of id and direction: the official kinematics
+# config (Hiwonder driver/kinematics/kinematics/config.py, SERVOS), the values the official gait
+# uses. Checked offline 11/10 against the official standing pose (docs/design/deployment.md).
+#
+# offset [pulses] is the zero calibration of one servo: the pulse the servo reads when the joint
+# stands at the URDF zero, minus center. 0 until measured on the robot (docs/design/sensors.md,
+# "관절 영점"). The vendor firmware also stores an offset inside each servo; this one is added on
+# top of it and is for what remains.
+#
+# Not yet checked on the robot:
+#   - coxa_RM (ID 12): config.py says -1, servo_controller.yaml says +1. This file follows config.py.
+#   - the femur / tibia bundles of LF<->RR and LM<->LR were found swapped on 11/06 and reassembled;
+#     all 18 IDs must be traced again (tools/jetson/trace_servo_ids.py).
+ticks: 1000          # pulses over the full range
+center: 500          # pulse at 0 rad
+range_deg: 240.0
+velocity: 5.82       # rad/s, HX-35H no-load speed at 11.1 V (spec); limits the step per command
+joints:
+  coxa_LF_joint:  {id: 5,  direction: -1, offset: 0}
+  femur_LF_joint: {id: 3,  direction: -1, offset: 0}
+  tibla_LF_joint: {id: 1,  direction: -1, offset: 0}
+  coxa_LM_joint:  {id: 11, direction: -1, offset: 0}
+  femur_LM_joint: {id: 9,  direction: -1, offset: 0}
+  tibla_LM_joint: {id: 7,  direction: -1, offset: 0}
+  coxa_LR_joint:  {id: 17, direction: -1, offset: 0}
+  femur_LR_joint: {id: 15, direction: -1, offset: 0}
+  tibla_LR_joint: {id: 13, direction: -1, offset: 0}
+  coxa_RF_joint:  {id: 6,  direction: -1, offset: 0}
+  femur_RF_joint: {id: 4,  direction: 1,  offset: 0}
+  tibla_RF_joint: {id: 2,  direction: 1,  offset: 0}
+  coxa_RM_joint:  {id: 12, direction: -1, offset: 0}
+  femur_RM_joint: {id: 10, direction: 1,  offset: 0}
+  tibla_RM_joint: {id: 8,  direction: 1,  offset: 0}
+  coxa_RR_joint:  {id: 18, direction: -1, offset: 0}
+  femur_RR_joint: {id: 16, direction: 1,  offset: 0}
+  tibla_RR_joint: {id: 14, direction: 1,  offset: 0}

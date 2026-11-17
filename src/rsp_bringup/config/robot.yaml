@@ -1,0 +1,101 @@
+# Parameters of every node rsp_bringup starts on the real robot. One block per node; the
+# launch file adds only the file paths (urdf, servo table, policy folder).
+# "to measure" marks values that are specifications or estimates until they are measured on the
+# robot with the tools in docs/design/sensors.md.
+
+/**/imu_adapter:
+  ros__parameters:
+    base_frame: base_link
+    # identity until `ros2 run rsp_sensors imu_static_calib` writes measured values. The vendor
+    # /imu already has the vendor's calibration and start-up gyro bias applied.
+    gyro_bias: [0.0, 0.0, 0.0]
+    accel_matrix: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+    accel_bias: [0.0, 0.0, 0.0]
+    gyro_stddev: 0.0             # 0 = keep the driver's covariance. to measure
+    accel_stddev: 0.0
+    orientation_stddev: 0.0
+
+/**/joint_state_adapter:
+  ros__parameters:
+    joints: [coxa_LF_joint, coxa_LM_joint, coxa_LR_joint, coxa_RF_joint, coxa_RM_joint, coxa_RR_joint,
+             femur_LF_joint, femur_LM_joint, femur_LR_joint, femur_RF_joint, femur_RM_joint, femur_RR_joint,
+             tibla_LF_joint, tibla_LM_joint, tibla_LR_joint, tibla_RF_joint, tibla_RM_joint, tibla_RR_joint]
+    velocity_lowpass_hz: 0.0
+    source: commanded
+
+/**/battery_adapter:
+  ros__parameters:
+    cells: 3                     # 11.1 V 3S LiPo (spec)
+    cell_empty_v: 3.3
+    cell_full_v: 4.2
+    design_capacity_ah: 6.0      # spec
+    low_fraction: 0.2
+
+/**/scan_level:
+  ros__parameters:
+    # ldlidar_stl_ros2 (driver source, docs/design/sensors.md): the stamp is the time the full turn
+    # is published, and with laser_scan_dir the beam order is reversed. To confirm on the robot.
+    stamp_is_end: true
+    beams_reversed: true
+    body_height: 0.085           # base_link above the floor while standing. to measure
+    height_from_tf: false
+    floor_clear: 0.04
+    ceiling: 0.0
+    wait: 0.05
+    base_frame: base_link
+    footprint_frame: base_footprint
+    level_frame: lidar_level
+
+/**/front_scan:
+  ros__parameters:
+    base_frame: base_link
+    stride: 4
+    hold_s: 0.5
+
+/**/runner:
+  ros__parameters:
+    enabled: false               # stays off until someone turns it on deliberately
+    joint_source: command        # the vendor joint states are commanded values anyway
+    limit_factor: 0.95
+    residual_scale: 1.0
+    lowpass_hz: 0.0
+    input_timeout: 0.2
+
+/**/servo_bridge:
+  ros__parameters:
+    armed: false                 # false = servo_preview only; true sends servo commands
+    limit_factor: 0.95
+    max_pulse_step: 0            # 0 = from the policy rate and the servo speed
+    duration: 0.0                # 0 = one policy period
+
+/**/leg_odom:
+  ros__parameters:
+    publish_tf: false            # the vendor URDF already has base_footprint -> base_link
+    lag: 0.08
+    segment_s: 0.16
+    sigma_floor: 0.02
+    fallback: true
+    fallback_after: 1.0
+    fallback_sigma: 0.08
+    cmd_ratio: [0.97, 0.68, 0.94]
+    odom_frame: odom
+    footprint_frame: base_footprint
+    base_frame: base_link
+
+/**/sensor_monitor:
+  ros__parameters:
+    tolerance: 0.25
+    timeout: 1.0
+    # name | topic | type | expected Hz (0 = presence only). Rates are the vendor code's
+    # upper bounds or driver settings, to be replaced by measured values.
+    streams:
+      - "imu (vendor)|/imu|sensor_msgs/msg/Imu|50"
+      - "imu|imu|sensor_msgs/msg/Imu|50"
+      - "joint states (vendor)|/controller_manager/joint_states|sensor_msgs/msg/JointState|50"
+      - "joint states|joint_states|sensor_msgs/msg/JointState|50"
+      - "battery|battery|sensor_msgs/msg/BatteryState|0"
+      - "scan (lidar driver)|/scan_raw|sensor_msgs/msg/LaserScan|10"
+      - "scan (levelled)|scan|sensor_msgs/msg/LaserScan|10"
+      - "depth|/depth_cam/depth/image_raw|sensor_msgs/msg/Image|15"
+      - "depth camera info|/depth_cam/depth/camera_info|sensor_msgs/msg/CameraInfo|15"
+      - "rgb|/depth_cam/rgb/image_raw|sensor_msgs/msg/Image|15"

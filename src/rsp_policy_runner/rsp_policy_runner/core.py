@@ -169,3 +169,18 @@ def quat_rotate_inverse(q_xyzw, v):
     qv = np.array([x, y, z])
     t = 2.0 * np.cross(qv, v)
     return v - w * t + np.cross(qv, t)
+
+
+def urdf_joint_limits(urdf_path, names, factor: float = 1.0):
+    """(lower, upper) of the named joints from a URDF, shrunk about the middle by `factor`
+    (training uses soft_joint_pos_limit_factor 0.95)."""
+    import xml.etree.ElementTree as ET
+    lim = {j.get("name"): j.find("limit") for j in ET.parse(str(urdf_path)).getroot().findall("joint")}
+    lo, hi = [], []
+    for n in names:
+        if lim.get(n) is None:
+            raise KeyError(f"{urdf_path}: joint {n} has no <limit>")
+        a, b = float(lim[n].get("lower")), float(lim[n].get("upper"))
+        lo.append((a + b) / 2 - (b - a) / 2 * factor)
+        hi.append((a + b) / 2 + (b - a) / 2 * factor)
+    return np.array(lo), np.array(hi)

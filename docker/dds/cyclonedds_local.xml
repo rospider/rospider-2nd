@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- CycloneDDS for work inside this PC only (ROS_LOCALHOST_ONLY=1).
+     On the loopback interface there is no multicast, so every process takes a numbered
+     participant slot. The default allows 10 (index 0..9): the 11th process fails with
+     "Failed to find a free participant index for domain 0". rsp_bringup alone starts 9 to 11
+     processes, and each `ros2` command is one more. 120 leaves room for a launch plus tools. -->
+<CycloneDDS xmlns="https://cdds.io/config">
+  <Domain id="any">
+    <Discovery>
+      <ParticipantIndex>auto</ParticipantIndex>
+      <MaxAutoParticipantIndex>120</MaxAutoParticipantIndex>
+    </Discovery>
+  </Domain>
+</CycloneDDS>

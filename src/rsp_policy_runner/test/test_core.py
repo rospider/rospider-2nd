@@ -4,6 +4,8 @@ import math
 import pathlib
 import sys
 
+import pytest
+
 import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
@@ -92,16 +94,47 @@ def test_centerline():
     assert abs(centerline_wz(0.0, 0.0, 10.0)) <= 0.35 + 1e-9
 
 
+REPO = pathlib.Path(__file__).resolve().parents[3]
+
+
+def _servo_map():
+    from rsp_policy_runner.servo_map import ServoMap
+    return ServoMap.load(REPO / "src/rsp_description/config/servos.yaml")
+
+
 def test_servo_map_roundtrip_and_official_stance():
-    from rsp_policy_runner import servo_map
-    for j in servo_map.LEG_SERVOS:
+    sm = _servo_map()
+    assert len(sm.names) == 18 and sorted(sm.servo_id(j) for j in sm.names) == list(range(1, 19))
+    for j in sm.names:
         for a in (-0.5, 0.0, 0.3):
-            assert abs(servo_map.pulse_to_rad(j, servo_map.rad_to_pulse(j, a)) - a) <= servo_map.RAD_PER_TICK
+            assert abs(sm.pulse_to_rad(j, sm.rad_to_pulse(j, a)) - a) <= sm.rad_per_tick
     # official standing pose (action group 01, docs/jetson/JETSON_SETUP.md) has the stance signs
     pose01 = {3: 305, 4: 693, 5: 441, 6: 561, 18: 437}
-    a = servo_map.angles_from_pulses(pose01)
+    a = sm.angles_from_pulses(pose01)
     assert a["femur_LF_joint"] > 0.5 and a["femur_RF_joint"] > 0.5
     assert a["coxa_LF_joint"] > 0 and a["coxa_RF_joint"] < 0 and a["coxa_RR_joint"] > 0
+
+
+def test_servo_zero_offsets():
+    """A servo that reads 12 pulses high in a known pose gets offset 12, and with it the same
+    pulses give the known angles again."""
+    sm = _servo_map()
+    angles = {"femur_LF_joint": 0.7, "coxa_RF_joint": -0.1}
+    pulses = {sm.servo_id(j): sm.rad_to_pulse(j, a) + 12 for j, a in angles.items()}
+    off = sm.offsets_from_pose(pulses, angles)
+    assert all(abs(v - 12) <= 0.5 for v in off.values())
+    for j, v in off.items():
+        sm.joints[j]["offset"] = v
+        assert abs(sm.pulse_to_rad(j, pulses[sm.servo_id(j)]) - angles[j]) <= sm.rad_per_tick
+
+
+def test_joint_limits_from_urdf():
+    from rsp_policy_runner.core import urdf_joint_limits
+    names = ["coxa_LF_joint", "coxa_RF_joint", "femur_LM_joint", "tibla_RR_joint"]
+    lo, hi = urdf_joint_limits(REPO / "src/rsp_description/urdf/rospider_walk.urdf", names, 0.95)
+    assert np.allclose(lo, [-0.9375, -1.4375, -1.6625, -1.671875]) and np.allclose(hi, [1.4375, 0.9375, 1.6625, 1.296875])
+    with pytest.raises(KeyError):
+        urdf_joint_limits(REPO / "src/rsp_description/urdf/rospider_walk.urdf", ["no_such_joint"], 0.95)
 
 
 def test_front_scan_from_synthetic_depth():
@@ -137,10 +170,7 @@ def test_front_scan_from_synthetic_depth():
 def test_servo_step_limit_follows_policy_rate():
     """The step limit must not cut the tripod prior at any policy rate (18 Hz: femur peak
     0.5 * 2 pi rad/s = 41 pulses per tick; the old fixed 30 cut it)."""
-    import math
-    from rsp_policy_runner import servo_map
+    sm = _servo_map()
     for hz in (50.0, 18.181818):
-        prior_peak = 0.5 * 2 * math.pi / hz / servo_map.RAD_PER_TICK
-        assert servo_map.max_pulse_step(hz) > prior_peak
-    assert servo_map.max_pulse_step(50.0) == 28
-    assert servo_map.max_pulse_step(18.181818) == 77
+        assert sm.max_pulse_step(hz) > 0.5 * 2 * math.pi / hz / sm.rad_per_tick
+    assert sm.max_pulse_step(50.0) == 28 and sm.max_pulse_step(18.181818) == 77

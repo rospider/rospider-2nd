@@ -1,11 +1,13 @@
-# rsp_policy_runner parameters. policy_dir = folder written by rl/scripts/export_policy.py.
-rsp_policy_runner:
+# The runner's parameters live in rsp_bringup/config/robot.yaml (blocks `runner`, `servo_bridge`,
+# `front_scan`); the launch file adds policy_dir, urdf and servo_map. This file is kept only for
+# running the node by itself:
+#   ros2 run rsp_policy_runner runner --ros-args --params-file runner.yaml -p policy_dir:=... -p urdf:=...
+runner:
   ros__parameters:
-    policy_dir: ""
     enabled: false          # stays off until someone turns it on deliberately
-    joint_source: readback  # readback: /joint_states | command: last target
-    imu_frame: base         # base: /imu already in base_link | imu: rotate by imu_yaw_rad
-    imu_yaw_rad: -1.5708    # official URDF imu_joint yaw (to be checked on the robot)
+    joint_source: command   # readback: joint_states | command: the node's own last target
+    limit_factor: 0.95
+    residual_scale: 1.0     # share of the policy's correction; 0 = the tripod prior alone
     lowpass_hz: 0.0         # training had none; raise only if the servos chatter
     input_timeout: 0.2      # s without IMU / joint states -> stance, gait clock stopped
     obs_log: ""

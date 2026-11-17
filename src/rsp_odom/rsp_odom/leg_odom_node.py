@@ -1,9 +1,9 @@
 """ROS 2 node: leg odometry for robot_localization (core.py has the method and the reasons).
 
-  inputs   /joint_states (sensor_msgs/JointState, servo read-back), /imu (sensor_msgs/Imu:
-           orientation for roll and pitch, angular velocity), /rsp/gait_phase (std_msgs/Float32
-           from rsp_policy_runner), /cmd_vel (only for the fallback)
-  outputs  /leg_odom (nav_msgs/Odometry, twist only, child frame base_footprint: velocity in
+  inputs   joint_states (sensor_msgs/JointState, servo read-back), imu (sensor_msgs/Imu:
+           orientation for roll and pitch, angular velocity), gait_phase (std_msgs/Float32
+           from rsp_policy_runner), cmd_vel (only for the fallback)
+  outputs  leg_odom (nav_msgs/Odometry, twist only, child frame base_footprint: velocity in
            the gravity-levelled body frame; pose is not filled)
            TF base_footprint -> base_link (roll, pitch and the body height above the stance feet)
 
@@ -19,8 +19,10 @@ Fallback (`fallback: true`): while a motion is commanded and no measurement has 
 `fallback_after` s, publishes command x `cmd_ratio` with the large `fallback_sigma`.
 
 Parameters: urdf (path), rate_hz [18.2], lag [0.08], segment_s [0.16], sigma_floor [0.02],
-imu_frame (base | imu) and imu_yaw_rad as in rsp_policy_runner, fallback, fallback_after [1.0],
-fallback_sigma [0.08], cmd_ratio [0.97, 0.68, 0.94].
+fallback, fallback_after [1.0],
+fallback_sigma [0.08], cmd_ratio [0.97, 0.68, 0.94],
+publish_tf [true; false when another node
+owns base_footprint -> base_link, as the vendor URDF does], odom_frame, footprint_frame, base_frame.
 """
 from __future__ import annotations
 
@@ -86,8 +88,10 @@ class LegOdomNode(Node):
         p("lag", 0.08)
         p("segment_s", 0.16)
         p("sigma_floor", 0.02)
-        p("imu_frame", "base")
-        p("imu_yaw_rad", -math.pi / 2)
+        p("publish_tf", True)
+        p("odom_frame", "odom")
+        p("footprint_frame", "base_footprint")
+        p("base_frame", "base_link")
         p("fallback", True)
         p("fallback_after", 1.0)
         p("fallback_sigma", 0.08)
@@ -101,14 +105,11 @@ class LegOdomNode(Node):
         self.grav, self.gyro, self.phase = _Buffer(), _Buffer(), _Buffer(circular=True)
         self.cmd = np.zeros(3)
         self.t_meas = None
-        yaw = float(g("imu_yaw_rad"))
-        self.R = np.eye(3) if g("imu_frame") == "base" else np.array(
-            [[math.cos(yaw), -math.sin(yaw), 0], [math.sin(yaw), math.cos(yaw), 0], [0, 0, 1]])
-        self.create_subscription(JointState, "/joint_states", self._joints, 20)
-        self.create_subscription(Imu, "/imu", self._imu, 50)
-        self.create_subscription(Float32, "/rsp/gait_phase", self._phase, 20)
-        self.create_subscription(Twist, "/cmd_vel", self._cmd, 10)
-        self.pub = self.create_publisher(Odometry, "/leg_odom", 10)
+        self.create_subscription(JointState, "joint_states", self._joints, 20)
+        self.create_subscription(Imu, "imu", self._imu, 50)
+        self.create_subscription(Float32, "gait_phase", self._phase, 20)
+        self.create_subscription(Twist, "cmd_vel", self._cmd, 10)
+        self.pub = self.create_publisher(Odometry, "leg_odom", 10)
         self.tf = TransformBroadcaster(self)
         self.create_timer(1.0 / float(g("rate_hz")), self._tick)
 
@@ -126,8 +127,8 @@ class LegOdomNode(Node):
 
     def _imu(self, m: Imu):
         t, q = self._stamp(m), m.orientation
-        self.grav.push(t, self.R @ quat_rotate_inverse((q.x, q.y, q.z, q.w), np.array([0.0, 0.0, -1.0])))
-        self.gyro.push(t, self.R @ np.array([m.angular_velocity.x, m.angular_velocity.y, m.angular_velocity.z]))
+        self.grav.push(t, quat_rotate_inverse((q.x, q.y, q.z, q.w), np.array([0.0, 0.0, -1.0])))
+        self.gyro.push(t, np.array([m.angular_velocity.x, m.angular_velocity.y, m.angular_velocity.z]))
 
     def _phase(self, m: Float32):
         self.phase.push(self._now(), [m.data])
@@ -146,7 +147,8 @@ class LegOdomNode(Node):
         roll, pitch = math.atan2(-gb[1], -gb[2]), math.atan2(gb[0], math.hypot(gb[1], gb[2]))
         m = self.odo.update(t, q, ok, roll, pitch, gyro, phase)
         if ok.all():
-            self._send_tf(t, q, roll, pitch)
+            if self.get_parameter("publish_tf").value:
+                self._send_tf(t, q, roll, pitch)
         if m is not None:
             self.t_meas = t
             self._send(m.stamp, m.v, m.cov)
@@ -159,7 +161,7 @@ class LegOdomNode(Node):
     def _send(self, t: float, v: np.ndarray, var: np.ndarray):
         o = Odometry()
         o.header.stamp = Time(nanoseconds=int(t * 1e9)).to_msg()
-        o.header.frame_id, o.child_frame_id = "odom", "base_footprint"
+        o.header.frame_id, o.child_frame_id = self.get_parameter("odom_frame").value, self.get_parameter("footprint_frame").value
         o.twist.twist.linear.x, o.twist.twist.linear.y, o.twist.twist.linear.z = (float(x) for x in v)
         cov = np.full(6, 1e3)                 # angular velocity is not measured here
         cov[:3] = var
@@ -173,7 +175,7 @@ class LegOdomNode(Node):
         z = np.sort([(r @ self.kin.foot(leg, q[3 * i:3 * i + 3]))[2] for i, leg in enumerate(LEGS)])
         tr = TransformStamped()
         tr.header.stamp = Time(nanoseconds=int(t * 1e9)).to_msg()
-        tr.header.frame_id, tr.child_frame_id = "base_footprint", "base_link"
+        tr.header.frame_id, tr.child_frame_id = self.get_parameter("footprint_frame").value, self.get_parameter("base_frame").value
         tr.transform.translation.z = float(-np.median(z[:3]))
         cr, sr, cp, sp = math.cos(roll / 2), math.sin(roll / 2), math.cos(pitch / 2), math.sin(pitch / 2)
         tr.transform.rotation.x, tr.transform.rotation.y = sr * cp, cr * sp

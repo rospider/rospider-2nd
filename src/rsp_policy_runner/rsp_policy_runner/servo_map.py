@@ -1,70 +1,64 @@
-"""Joint angle [rad] <-> bus-servo pulse for the 18 leg servos, without ROS.
+"""Joint angle [rad] <-> bus-servo pulse, without ROS. The table is a file, not code:
+src/rsp_description/config/servos.yaml (ids, directions, zero offsets; its header says where
+the values come from and what is still unchecked on the robot).
 
-  angle = direction * (pulse - center) * 240 deg / 1000
-
-Source: the official kinematics config (Hiwonder driver/kinematics/kinematics/config.py,
-SERVOS: id, center 500, ticks 1000 over 240 deg, direction), the same values the official gait
-uses to turn its joint angles into pulses. The earlier rospider repository used them for its
-policy runner (local/archive/rospider/ws_official/.../servo_map.py).
-
-Checked offline against this repository (11/10): the official standing pose (action group
-`01`, pulses read on 11/05, docs/jetson/JETSON_SETUP.md) converted with this table gives
-femur LF +0.82 / RF +0.81 rad and coxa LF +0.25, RF -0.26, RR +0.26 rad. Those are the signs
-of the simulator stance (src/rsp_description/config/hardware.yaml: femur +0.76, coxa LF
-+0.12, RF -0.12, RR +0.12), which was itself read from the official /joint_states.
-
-Not yet checked on the robot (docs/design/deployment.md):
-  - coxa RM (ID 12): config.py says -1, servo_controller.yaml says +1 (the earlier repository
-    followed config.py, and so does this table). Its stance angle is 0, so the stance cannot
-    tell; check by hand with the torque off.
-  - the femur/tibia bundles of LF<->RR and LM<->LR were found swapped on 11/06 and
-    reassembled; all 18 IDs must be traced again after reassembly (tools/jetson/trace_servo_ids.py).
+  pulse = center + offset + direction * angle / rad_per_tick
 """
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
-TICKS = 1000
-CENTER = 500
-RAD_PER_TICK = math.radians(240.0) / TICKS
-
-# joint name (URDF, simulator) -> (servo id, direction); config.py names coxa_joint_LF etc.
-LEG_SERVOS: dict[str, tuple[int, int]] = {
-    "coxa_LF_joint": (5, -1), "femur_LF_joint": (3, -1), "tibla_LF_joint": (1, -1),
-    "coxa_LM_joint": (11, -1), "femur_LM_joint": (9, -1), "tibla_LM_joint": (7, -1),
-    "coxa_LR_joint": (17, -1), "femur_LR_joint": (15, -1), "tibla_LR_joint": (13, -1),
-    "coxa_RF_joint": (6, -1), "femur_RF_joint": (4, 1), "tibla_RF_joint": (2, 1),
-    "coxa_RM_joint": (12, -1), "femur_RM_joint": (10, 1), "tibla_RM_joint": (8, 1),
-    "coxa_RR_joint": (18, -1), "femur_RR_joint": (16, 1), "tibla_RR_joint": (14, 1),
-}
+import yaml
 
 
-def rad_to_pulse(joint: str, angle: float) -> int:
-    sid, direction = LEG_SERVOS[joint]
-    p = CENTER + direction * angle / RAD_PER_TICK
-    return int(round(min(max(p, 0), TICKS)))
+@dataclass
+class ServoMap:
+    ticks: int
+    center: float
+    rad_per_tick: float
+    velocity: float                      # rad/s, top speed of the servo
+    joints: dict[str, dict]              # joint -> {id, direction, offset}
 
+    @classmethod
+    def load(cls, path) -> "ServoMap":
+        with open(path) as f:
+            d = yaml.safe_load(f)
+        joints = {n: {"id": int(j["id"]), "direction": int(j["direction"]), "offset": float(j.get("offset", 0))}
+                  for n, j in d["joints"].items()}
+        ids = [j["id"] for j in joints.values()]
+        if len(set(ids)) != len(ids) or any(j["direction"] not in (-1, 1) for j in joints.values()):
+            raise ValueError(f"{path}: servo ids must be unique and directions +1 or -1")
+        return cls(int(d["ticks"]), float(d["center"]), math.radians(float(d["range_deg"])) / int(d["ticks"]),
+                   float(d["velocity"]), joints)
 
-def pulse_to_rad(joint: str, pulse: float) -> float:
-    sid, direction = LEG_SERVOS[joint]
-    return direction * (pulse - CENTER) * RAD_PER_TICK
+    @property
+    def names(self) -> list[str]:
+        return list(self.joints)
 
+    def servo_id(self, joint: str) -> int:
+        return self.joints[joint]["id"]
 
-def servo_id(joint: str) -> int:
-    return LEG_SERVOS[joint][0]
+    def rad_to_pulse(self, joint: str, angle: float) -> int:
+        j = self.joints[joint]
+        p = self.center + j["offset"] + j["direction"] * angle / self.rad_per_tick
+        return int(round(min(max(p, 0), self.ticks)))
 
+    def pulse_to_rad(self, joint: str, pulse: float) -> float:
+        j = self.joints[joint]
+        return j["direction"] * (pulse - self.center - j["offset"]) * self.rad_per_tick
 
-def angles_from_pulses(pulses_by_id: dict[int, float]) -> dict[str, float]:
-    """{servo id: pulse} (e.g. read_servos.py output) -> {joint: rad} for the legs found."""
-    out = {}
-    for joint, (sid, _) in LEG_SERVOS.items():
-        if sid in pulses_by_id:
-            out[joint] = pulse_to_rad(joint, pulses_by_id[sid])
-    return out
+    def angles_from_pulses(self, pulses_by_id: dict[int, float]) -> dict[str, float]:
+        """{servo id: pulse} (e.g. tools/jetson/read_servos.py output) -> {joint: rad} for those found."""
+        return {n: self.pulse_to_rad(n, pulses_by_id[j["id"]]) for n, j in self.joints.items() if j["id"] in pulses_by_id}
 
+    def offsets_from_pose(self, pulses_by_id: dict[int, float], angles: dict[str, float]) -> dict[str, float]:
+        """Zero calibration: the offsets that make the pulses read in a known pose give `angles`."""
+        return {n: pulses_by_id[j["id"]] - self.center - j["direction"] * angles[n] / self.rad_per_tick
+                for n, j in self.joints.items() if j["id"] in pulses_by_id and n in angles}
 
-def max_pulse_step(rate_hz: float, velocity: float = 5.82) -> int:
-    """Largest pulse change per message at `rate_hz`: what the servo can travel in one tick at
-    its top speed [rad/s]. 50 Hz -> 28, 18.18 Hz -> 77. A fixed 30 (the old default, sized for
-    50 Hz) caps the joints at 2.28 rad/s at 18 Hz, below the tripod prior's femur peak of 3.14."""
-    return int(math.ceil(velocity / rate_hz / RAD_PER_TICK))
+    def max_pulse_step(self, rate_hz: float) -> int:
+        """Largest pulse change per message at `rate_hz`: what the servo travels in one tick at
+        top speed. A step limit sized for another rate cuts the gait (30 pulses at 18 Hz is
+        2.28 rad/s, below the tripod prior's femur peak of 3.14)."""
+        return int(math.ceil(self.velocity / rate_hz / self.rad_per_tick))

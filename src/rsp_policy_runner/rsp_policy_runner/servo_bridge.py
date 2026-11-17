@@ -1,6 +1,6 @@
-"""ROS 2 node: /rsp/joint_targets (rad) -> bus-servo pulses.
+"""ROS 2 node: joint_targets (rad) -> bus-servo pulses.
 
-Default is a dry run: the pulses are published on /rsp/servo_preview (sensor_msgs/JointState,
+Default is a dry run: the pulses are published on servo_preview (sensor_msgs/JointState,
 position = pulse, name = joint) and nothing reaches the servos. Only with the parameter
 `armed` true does it publish the official servo_controller_msgs/ServosPosition on
 /servo_controller (pulse unit, duration = one tick), the topic the official stack and the
@@ -18,8 +18,8 @@ import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
 
-from . import servo_map
-from .runner_node import _limits
+from .core import urdf_joint_limits
+from .servo_map import ServoMap
 
 
 class ServoBridge(Node):
@@ -31,22 +31,29 @@ class ServoBridge(Node):
         self.declare_parameter("rate_hz", 50.0)
         self.declare_parameter("max_pulse_step", 0)
         self.declare_parameter("duration", 0.0)
+        self.declare_parameter("servo_map", "")
+        self.declare_parameter("urdf", "")
+        self.declare_parameter("limit_factor", 0.95)
+        if not self.get_parameter("servo_map").value or not self.get_parameter("urdf").value:
+            raise RuntimeError("parameters servo_map (rsp_description/config/servos.yaml) and urdf are required")
+        self.map = ServoMap.load(self.get_parameter("servo_map").value)
         rate = float(self.get_parameter("rate_hz").value)
         if rate <= 0:
             raise RuntimeError("rate_hz must be the policy rate (policy.json policy_rate_hz)")
-        self.step = float(self.get_parameter("max_pulse_step").value) or float(servo_map.max_pulse_step(rate))
+        self.step = float(self.get_parameter("max_pulse_step").value) or float(self.map.max_pulse_step(rate))
         self.duration = float(self.get_parameter("duration").value) or 1.0 / rate
-        self.names = list(servo_map.LEG_SERVOS)
-        self.lo, self.hi = _limits(self.names)
+        self.names = self.map.names
+        self.lo, self.hi = urdf_joint_limits(self.get_parameter("urdf").value, self.names,
+                                             float(self.get_parameter("limit_factor").value))
         self.last = None
-        self.create_subscription(JointState, "/rsp/joint_targets", self._on_target, 10)
-        self.preview = self.create_publisher(JointState, "/rsp/servo_preview", 10)
+        self.create_subscription(JointState, "joint_targets", self._on_target, 10)
+        self.preview = self.create_publisher(JointState, "servo_preview", 10)
         self.servo_pub = None
         if self.get_parameter("armed").value:
             from servo_controller_msgs.msg import ServosPosition  # official message package
-            self.servo_pub = self.create_publisher(ServosPosition, "/servo_controller", 10)
+            self.servo_pub = self.create_publisher(ServosPosition, "servo_command", 10)
         self.get_logger().warn(f"servo bridge: armed={self.servo_pub is not None} "
-                               f"({'publishing /servo_controller' if self.servo_pub else 'dry run, /rsp/servo_preview only'}), "
+                               f"({'publishing servo_command' if self.servo_pub else 'dry run, servo_preview only'}), "
                                f"{rate:.2f} Hz, step {self.step:.0f} pulses, move time {self.duration:.3f} s")
 
     def _on_target(self, m: JointState):
@@ -55,7 +62,7 @@ class ServoBridge(Node):
             return
         angle = np.array([m.position[idx[n]] if n in idx else np.nan for n in self.names])
         angle = np.clip(angle, self.lo, self.hi)
-        pulse = np.array([servo_map.rad_to_pulse(n, a) if np.isfinite(a) else -1
+        pulse = np.array([self.map.rad_to_pulse(n, a) if np.isfinite(a) else -1
                           for n, a in zip(self.names, angle)], dtype=float)
         if self.last is not None:
             keep = pulse < 0
@@ -72,7 +79,7 @@ class ServoBridge(Node):
             msg = ServosPosition()
             msg.duration, msg.position_unit = self.duration, "pulse"
             for n, p in zip(self.names, pulse):
-                msg.position.append(ServoPosition(id=servo_map.servo_id(n), position=float(p)))
+                msg.position.append(ServoPosition(id=self.map.servo_id(n), position=float(p)))
             self.servo_pub.publish(msg)
 
 

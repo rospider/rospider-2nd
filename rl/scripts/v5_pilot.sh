@@ -12,6 +12,11 @@
 #   std10    0.10         adaptive, desired_kl 0.005     RSP_LINVEL_STD=0.1 (v4's velocity reward)
 #   avg      0.10         adaptive, desired_kl 0.005     + reward on the averaged velocity (round 2)
 #   avgflat  0.10         adaptive, desired_kl 0.005     avg with 30 % flat columns
+#   roll5    0.10         adaptive, desired_kl 0.005     round 3, from main seed 1: avgflat + averaged
+#   roll10   0.10         adaptive, desired_kl 0.005     yaw rate reward 2.0 + flat roll penalty -5 / -10
+#   res03    0.10         adaptive, desired_kl 0.005     round 4, from main seed 1: averaged yaw reward +
+#   res10    0.10         adaptive, desired_kl 0.005     penalty on the residual on seen flat ground -0.3 / -1.0
+#   res10s   0.10         adaptive, desired_kl 0.005     res10 with slopes up to 0.36 (20 deg) instead of 0.21
 #
 # After each run: flat commands (eval_flat.py, both sets, 128 robots) and the 56 mm set with the
 # camera view and without the map (eval_terrain.py, 512 robots, seed 7). Output: data/outputs/v5/pilot.
@@ -70,3 +75,17 @@ pilot avg     $N010  ""                    "$EXP"
 pilot avgflat $N010  "RSP_V4_MIX=0.40,0.10,0.15,0.05,0.30" "$EXP"
 say "pilot done"
 touch $OUT/DONE
+# round 3 (11/16): the three main seeds agree: turning on the spot 77-87 %, roll RMS 4.2-4.7 deg at
+# forward 0.22 (prior alone 0.14 deg). Continue main seed 1 with the averaged yaw rate reward and a
+# roll penalty on flat columns, two strengths.
+S1N=data/outputs/v5/start/main_s1_n010.pt
+[ -f $S1N ] || env RSP_MODEL=rospider_walk RSP_WEIGHTS= ./rospider rl rl/scripts/set_noise.py $C/data/outputs/v5/main/s1.pt $C/$S1N 0.1 >> $OUT/log.txt 2>&1
+FLAT30="RSP_V4_MIX=0.40,0.10,0.15,0.05,0.30"
+pilot roll5   $S1N   "$FLAT30 RSP_AVGYAW_W=2.0 RSP_ROLL_W=-5"  "$EXP"
+pilot roll10  $S1N   "$FLAT30 RSP_AVGYAW_W=2.0 RSP_ROLL_W=-10" "$EXP"
+# round 4 (11/16): the roll penalty moved roll 4.3 -> 3.6 deg and cost the blind set. Penalise the
+# cause instead: the residual itself, on flat columns whose map is on (walk_v5.flat_residual).
+# res10s also trains on steeper slopes: downhill 25 deg passes 0.81 with the policy, 0.98 without.
+pilot res03   $S1N   "$FLAT30 RSP_AVGYAW_W=2.0 RSP_FLATRES_W=-0.3" "$EXP"
+pilot res10   $S1N   "$FLAT30 RSP_AVGYAW_W=2.0 RSP_FLATRES_W=-1.0" "$EXP"
+pilot res10s  $S1N   "$FLAT30 RSP_AVGYAW_W=2.0 RSP_FLATRES_W=-1.0 RSP_SLOPE=0.36" "$EXP"

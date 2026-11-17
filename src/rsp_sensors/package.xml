@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>rsp_sensors</name>
+  <version>0.0.1</version>
+  <description>Sensor layer of ROSpider: adapters from the vendor topics to standard ROS 2 messages in standard frames, a rate / health monitor, and read-only calibration tools.</description>
+  <maintainer email="danny20049090@gmail.com">donghee</maintainer>
+  <license>Proprietary (internal use)</license>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>diagnostic_msgs</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
+  <exec_depend>rosidl_runtime_py</exec_depend>
+  <test_depend>python3-pytest</test_depend>
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

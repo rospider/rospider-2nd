@@ -29,6 +29,25 @@ with its switch (the value in brackets is the v5 default; the v4 value turns it 
                              55 % and at 112 % of the command earned the same 2.9 /s, because the body
                              speed swings within every step of the gait.
 
+  RSP_AVGYAW_W [2.0; 0]       
+                             the same for the yaw rate: exp(-|command - average| / RSP_AVGYAW_STD [0.1 rad/s]).
+                             Added after the main runs (11/16): turning on the spot reached 77-87 % of
+                             0.4 rad/s in all three seeds.
+  RSP_ROLL_W [0; tried -5, -10]      
+                             |sideways part of the gravity direction in the body frame| (the sine of
+                             the roll angle), on flat columns only. The averaged velocity reward made
+                             the residual larger and the roll RMS at forward 0.22 m/s went from 2.5
+                             to 4.2-4.7 deg in all three seeds; the prior alone holds 0.14 deg. Stairs
+                             and slopes are left out: the body has to tilt there.
+  RSP_FLATRES_W [0; trying -0.3, -1.0]
+                             sum of squared action on flat columns whose front map is on (not a
+                             blackout episode). The roll penalty treats the symptom; the cause is a
+                             residual of 0.26-0.31 rad per joint on flat ground, where the prior alone
+                             walks at 94-112 % of the command. Blackout episodes are left out on
+                             purpose: a map of zeros can be the stair set walked blind, and the roll
+                             penalty, which did not make that difference, took the blind 56 mm set
+                             from 0.60 to 0.43. A seen flat map is not all zeros (mount bias, noise).
+
 Exploration is restored outside the task: rl/scripts/set_noise.py on the start checkpoint.
 """
 from __future__ import annotations
@@ -72,6 +91,41 @@ class avg_velocity_tracking(ManagerTermBase):
         return torch.exp(-err / std)
 
 
+class avg_yaw_tracking(ManagerTermBase):
+    """exp(-|commanded yaw rate - body yaw rate low-passed with time constant tau| / std)."""
+
+    def __init__(self, cfg, env):
+        super().__init__(cfg, env)
+        self.avg = torch.zeros(env.num_envs, device=env.device)
+
+    def reset(self, env_ids=None):
+        self.avg[env_ids if env_ids is not None else slice(None)] = 0.0
+
+    def __call__(self, env, std: float, tau: float, command_name: str = "base_velocity",
+                 asset_cfg: SceneEntityCfg = SceneEntityCfg("robot")) -> torch.Tensor:
+        w = env.scene[asset_cfg.name].data.root_ang_vel_b[:, 2]
+        self.avg += (w - self.avg) * min(1.0, env.step_dt / tau)
+        return torch.exp(-(env.command_manager.get_command(command_name)[:, 2] - self.avg).abs() / std)
+
+
+def flat_roll(env, command_name: str = "base_velocity",
+              asset_cfg: SceneEntityCfg = SceneEntityCfg("robot")) -> torch.Tensor:
+    """|sin(roll)| on flat columns, 0 elsewhere (everywhere if the command has no terrain kinds)."""
+    g = env.scene[asset_cfg.name].data.projected_gravity_b[:, 1].abs()
+    flat = getattr(env.command_manager.get_term(command_name), "is_flat_env", None)
+    return g if flat is None else g * flat
+
+
+def flat_residual(env, command_name: str = "base_velocity", action_name: str = "joint_pos") -> torch.Tensor:
+    """Sum of squared action on flat columns with the front map on, 0 elsewhere."""
+    a2 = env.action_manager.action.square().sum(dim=1)
+    flat = getattr(env.command_manager.get_term(command_name), "is_flat_env", None)
+    black = getattr(env.action_manager.get_term(action_name), "scan_black", None)
+    if flat is not None:
+        a2 = a2 * flat
+    return a2 if black is None else a2 * ~black
+
+
 @configclass
 class RspMixedV5EnvCfg(RspMixedV4EnvCfg):
     def __post_init__(self):
@@ -89,6 +143,16 @@ class RspMixedV5EnvCfg(RspMixedV4EnvCfg):
         if w != 0.0:
             self.rewards.avg_velocity = RewTerm(func=avg_velocity_tracking, weight=w, params={
                 "std": _f("RSP_AVGVEL_STD", 0.03), "tau": _f("RSP_AVGVEL_TAU", 0.5)})
+        w = _f("RSP_AVGYAW_W", 2.0)
+        if w != 0.0:
+            self.rewards.avg_yaw = RewTerm(func=avg_yaw_tracking, weight=w, params={
+                "std": _f("RSP_AVGYAW_STD", 0.1), "tau": _f("RSP_AVGVEL_TAU", 0.5)})
+        w = _f("RSP_ROLL_W", 0.0)
+        if w != 0.0:
+            self.rewards.flat_roll = RewTerm(func=flat_roll, weight=w)
+        w = _f("RSP_FLATRES_W", 0.0)
+        if w != 0.0:
+            self.rewards.flat_residual = RewTerm(func=flat_residual, weight=w)
         w = _f("RSP_TORQUE_W", -0.04)
         if w != 0.0:
             self.rewards.joint_torque_sq = RewTerm(func=joint_torque_sq, weight=w, params={

@@ -8,7 +8,7 @@
 | --- | --- |
 | `rsp_odom/core.py` | ROS 없는 핵심. 디딘 발의 변위에서 몸 변위를 구함(`LegOdometry`), 관절마다 읽은 시각으로 보간(`JointTrack`) |
 | `rsp_odom/kinematics.py` | URDF에서 다리 정기구학. 학습 쪽 `leg_kin.py`와 같은 코드이고 시험이 둘을 대조함 |
-| `rsp_odom/leg_odom_node.py` | ROS 2 노드. `/joint_states`, `/imu`, `/rsp/gait_phase` → `/leg_odom`(twist만), TF `base_footprint → base_link` |
+| `rsp_odom/leg_odom_node.py` | ROS 2 노드. `joint_states`, `imu`, `gait_phase` → `leg_odom`(twist만), TF `base_footprint → base_link` |
 | `config/ekf.yaml` | `robot_localization` 설정 제안. 다리에서 `vx, vy`만, IMU에서 요 각속도만 |
 | `test/test_core.py` | ROS·Isaac 없이 도는 시험 8개 |
 

@@ -26,6 +26,8 @@ services:
       - ROS_LOCALHOST_ONLY=${ROS_LOCALHOST_ONLY:-1}
       - IGN_IP=${IGN_IP:-127.0.0.1}
       - RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+      # more than 10 processes on loopback (docker/dds/cyclonedds_local.xml)
+      - CYCLONEDDS_URI=${CYCLONEDDS_URI:-file:///home/dev/rospider/docker/dds/cyclonedds_local.xml}
       - COLCON_DEFAULTS_FILE=/home/dev/rospider/colcon_defaults.yaml
     volumes:
       # The whole repository. Sources are in src/ and rl/; build and training output go
@@ -62,6 +64,8 @@ services:
       - ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0}
       - ROS_LOCALHOST_ONLY=${ROS_LOCALHOST_ONLY:-1}
       - RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+      # more than 10 processes on loopback (docker/dds/cyclonedds_local.xml)
+      - CYCLONEDDS_URI=${CYCLONEDDS_URI:-file:///home/dev/rospider/docker/dds/cyclonedds_local.xml}
       # Lets the Isaac URDF importer resolve package:// mesh paths: rsp_description in src/,
       # and the official rospider_description (meshes for rospider.urdf / rospider_walk.urdf)
       # in third_party/. Without it the import succeeds but the meshes are silently missing.

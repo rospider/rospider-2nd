@@ -1,0 +1,11 @@
+# Where our nodes meet the vendor stack on the real robot: our topic (relative, inside the
+# namespace) -> vendor topic. Only this file knows the vendor's names. To run against another
+# source (a simulator, a bag, another driver) write another file like this one and pass it as
+# `interfaces:=`. Evidence for every name: docs/design/sensors.md.
+imu_in: /imu                                    # Madgwick output, frame imu_link, with orientation
+joint_states_in: /controller_manager/joint_states   # commanded positions (the vendor does not read back)
+battery_in: /ros_robot_controller/battery       # std_msgs/UInt16, mV
+scan_in: /scan_raw                              # LD19 driver output before the vendor range filter
+depth: /depth_cam/depth/image_raw               # 16UC1, mm
+camera_info: /depth_cam/depth/camera_info
+servo_command: /servo_controller                # servo_controller_msgs/ServosPosition (only when armed)

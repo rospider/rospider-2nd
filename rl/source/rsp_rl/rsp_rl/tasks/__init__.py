@@ -49,6 +49,13 @@ for _id, _env, _agent in (
     ("Rsp-Mixed-v4-Play", "walk_v4:RspMixedV4EnvCfg_PLAY", "RspMixedV4PPORunnerCfg"),
     ("Rsp-Mixed-v5", "walk_v5:RspMixedV5EnvCfg", "RspMixedV5PPORunnerCfg"),
     ("Rsp-Mixed-v5-Play", "walk_v5:RspMixedV5EnvCfg_PLAY", "RspMixedV5PPORunnerCfg"),
+    # from scratch, no gait prior (walk_scratch.py)
+    ("Rsp-Scratch-v1", "walk_scratch:RspScratchV1EnvCfg", "RspScratchV1PPORunnerCfg"),
+    ("Rsp-Scratch-v1-Play", "walk_scratch:RspScratchV1EnvCfg_PLAY", "RspScratchV1PPORunnerCfg"),
+    ("Rsp-ScratchFlatV-v1", "walk_scratch:RspScratchFlatVEnvCfg", "RspScratchV1PPORunnerCfg"),
+    ("Rsp-ScratchFlatV-v1-Play", "walk_scratch:RspScratchFlatVEnvCfg_PLAY", "RspScratchV1PPORunnerCfg"),
+    ("Rsp-ScratchMixed-v1", "walk_scratch:RspScratchMixedV1EnvCfg", "RspScratchMixedV1PPORunnerCfg"),
+    ("Rsp-ScratchMixed-v1-Play", "walk_scratch:RspScratchMixedV1EnvCfg_PLAY", "RspScratchMixedV1PPORunnerCfg"),
 ):
     gym.register(
         id=_id,

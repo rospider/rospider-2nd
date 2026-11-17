@@ -1,0 +1,28 @@
+# The stand-in for the vendor stack (rsp_sim_io fake_robot): a robot standing still.
+# Values follow the vendor code and the device specifications in docs/design/sensors.md.
+/**/fake_robot:
+  ros__parameters:
+    imu_hz: 50.0
+    joint_hz: 50.0
+    battery_hz: 1.0
+    scan_hz: 10.0
+    depth_hz: 15.0
+    imu_frame: imu_link
+    imu_mount_yaw_deg: -90.0     # must agree with imu_joint in the URDF
+    gyro_noise: 0.002
+    accel_noise: 0.03
+    gyro_bias: [0.0, 0.0, 0.0]
+    roll_deg: 0.0
+    pitch_deg: 0.0
+    battery_mv: 11500
+    scan_frame: lidar_frame
+    scan_beams: 450
+    scan_crop_deg: [120.0, 240.0]
+    room_radius: 2.0
+    range_noise: 0.01
+    depth_frame: depth_cam_frame
+    depth_width: 640
+    depth_height: 400
+    depth_hfov_deg: 71.0
+    depth_vfov_deg: 46.0
+    depth_m: 0.4

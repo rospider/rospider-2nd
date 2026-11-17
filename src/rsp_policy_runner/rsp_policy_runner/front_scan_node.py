@@ -1,11 +1,11 @@
-"""ROS 2 node: depth camera -> /rsp/front_scan for v3V policies (perception.FrontScan).
+"""ROS 2 node: depth camera -> front_scan for v3V policies (perception.FrontScan).
 
   inputs   depth image (sensor_msgs/Image, 16UC1 millimetres or 32FC1 metres), its CameraInfo,
-           /imu (roll / pitch to level the points, as the training rays are yaw-aligned),
+           imu (roll / pitch to level the points, as the training rays are yaw-aligned),
            TF base_link <- the image's optical frame (the official stack publishes the arm
            and camera frames from its joint states)
-  output   /rsp/front_scan (std_msgs/Float32MultiArray, cells in policy.json order),
-           /rsp/front_scan_unseen (std_msgs/Float32, share of cells with no depth point)
+  output   front_scan (std_msgs/Float32MultiArray, cells in policy.json order),
+           front_scan_unseen (std_msgs/Float32, share of cells with no depth point)
 
 The grid (cell centres, resolution, offset) comes from the policy's policy.json, so the map
 matches the grid the policy was trained with (RSP_SCAN_X0 at export). Reads only; it never
@@ -52,8 +52,6 @@ class FrontScanNode(Node):
         super().__init__("rsp_front_scan")
         p = self.declare_parameter
         p("policy_dir", "")
-        p("depth_topic", "/depth_cam/depth/image_raw")
-        p("info_topic", "/depth_cam/depth/camera_info")
         p("base_frame", "base_link")
         p("stride", 4)
         p("hold_s", 0.5)
@@ -68,11 +66,11 @@ class FrontScanNode(Node):
         self.tf = tf2_ros.TransformListener(self.tf_buf, self)
         self.K = None
         self.roll = self.pitch = 0.0
-        self.create_subscription(CameraInfo, self.get_parameter("info_topic").value, self._info, 1)
-        self.create_subscription(Imu, "/imu", self._imu, 10)
-        self.create_subscription(Image, self.get_parameter("depth_topic").value, self._depth, 2)
-        self.pub = self.create_publisher(Float32MultiArray, "/rsp/front_scan", 10)
-        self.pub_unseen = self.create_publisher(Float32, "/rsp/front_scan_unseen", 10)
+        self.create_subscription(CameraInfo, "camera_info", self._info, 1)
+        self.create_subscription(Imu, "imu", self._imu, 10)
+        self.create_subscription(Image, "depth", self._depth, 2)
+        self.pub = self.create_publisher(Float32MultiArray, "front_scan", 10)
+        self.pub_unseen = self.create_publisher(Float32, "front_scan_unseen", 10)
         self.get_logger().info(f"front scan: {len(self.scan.xy)} cells, x {self.scan.xy[:, 0].min():.2f}.."
                                f"{self.scan.xy[:, 0].max():.2f} m")
 

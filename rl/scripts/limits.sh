@@ -11,7 +11,8 @@
 # every seed in LIMITS_SEEDS ["7 17 27"]. limits.tsv has one row per seed; summary.tsv has the
 # mean over the seeds and the lowest and highest seed for the pass rate. With 128 robots and one
 # seed the standard error of a pass rate near 0.5 was 0.04, as large as the differences judged.
-# Extra assignments (e.g. RSP_SERVO_RAMP=1) apply to every run.
+# Extra assignments (e.g. RSP_SERVO_RAMP=1) apply to every run. LIMITS_TASK / LIMITS_FLAT_TASK
+# name other tasks than Rsp-Mixed-v4-Play / Rsp-Flat-v3V (the from-scratch policy has its own).
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CK="$1"; OUT="$2"; shift 2
@@ -31,7 +32,7 @@ run() {  # name kind lo hi rows [env assignments...]
   local name="$1" kind="$2" lo="$3" hi="$4" rows="$5" seed; shift 5
   for seed in $SEEDS; do
     # shellcheck disable=SC2086
-    env $BASE "$@" "${EXTRA[@]}" "$ROOT/rospider" rl rl/scripts/eval_terrain.py --ckpt "$CC" --kind "$kind" \
+    env $BASE "$@" "${EXTRA[@]}" "$ROOT/rospider" rl rl/scripts/eval_terrain.py --ckpt "$CC" --kind "$kind" ${LIMITS_TASK:+--task $LIMITS_TASK} \
       --lo "$lo" --hi "$hi" --rows "$rows" --per_level "$PER" --seed "$seed" > "$OUT/$name.s$seed.log" 2>&1
     grep -a '^RESULT' "$OUT/$name.s$seed.log" | awk -v n="$name" -v sd="$seed" '{delete v; for(i=2;i<=NF;i++){split($i,a,"="); v[a[1]]=a[2]}
       print n"\t"v["value"]"\t"sd"\t"v["pass"]"\t"v["fell"]"\t"v["side"]"\t"v["speed"]"\t"v["tilt_max_deg"]"\t"v["tau_sat"]"\t"v["tau_rms"]"\t"v["roll_rms_deg"]"\t"v["pitch_rms_deg"]"\t"v["rate_rms_dps"]"\t"v["n"]}' >> "$T"
@@ -51,7 +52,7 @@ run flat            flat       0 0 1
 for seed in $SEEDS; do
   for mode in "" "--more"; do
     # shellcheck disable=SC2086
-    env $BASE "${EXTRA[@]}" "$ROOT/rospider" rl rl/scripts/eval_flat.py --ckpt "$CC" --task Rsp-Flat-v3V \
+    env $BASE "${EXTRA[@]}" "$ROOT/rospider" rl rl/scripts/eval_flat.py --ckpt "$CC" --task "${LIMITS_FLAT_TASK:-Rsp-Flat-v3V}" \
       --per 128 --seed "$seed" $mode > "$OUT/flat_commands${mode#-}.s$seed.log" 2>&1
     grep -a -A 18 '^command ' "$OUT/flat_commands${mode#-}.s$seed.log" > "$OUT/flat_commands${mode#-}.s$seed.txt" || true
   done

@@ -14,5 +14,5 @@ setup(
     ],
     install_requires=["setuptools"],
     zip_safe=True,
-    entry_points={"console_scripts": []},
+    entry_points={"console_scripts": ["fake_robot = rsp_sim_io.fake_robot:main"]},
 )
