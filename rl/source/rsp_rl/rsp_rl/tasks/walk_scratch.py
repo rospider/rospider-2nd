@@ -10,6 +10,11 @@ target = stance + RSP_ACT_SCALE [0.5] * a. Two arms:
                          does this on a hexapod). The clock says when a tripod should be in the air,
                          not how any joint moves.
   RSP_CLOCK=0            "pure": no clock, no schedule rewards. legged_gym / Isaac Lab style.
+  RSP_CLOCK=2            "sync" (user request 11/17): no clock in the observation and no fixed step
+                         period. The tripod pattern is asked for indirectly, as Isaac Lab's Spot
+                         task does: feet of one tripod should share their air / contact times and
+                         the two tripods should alternate, at whatever period the policy picks.
+                         Replaces the three [clock] terms with the four [sync] terms below.
 
 What v1 and v2 did and this task does not (each paid a robot that stood still, or cut exploration):
   - no reward that a still robot earns under a motion command: no alive bonus, no foot clearance
@@ -36,6 +41,16 @@ Rewards (weight per second; [clock] = clock arm only). "moving" = a motion comma
                         with no motion command all six feet should stand
   swing_height    +1.5  [clock] mean over feet that should swing of exp(-((z - z_touchdown - h sin)/0.01)^2),
                         h = RSP_CLEAR_H [0.04 m] (hexasim); 0 while not moving
+  gait_sync       +3    [sync] Spot GaitReward on the two tripods (walk_v2.TripodGaitReward): product
+                        of exp terms on air / contact time differences; about 0 for a robot that stands
+  air_lift        +1.5  [sync] mean over feet in the air of min(lift above lift-off / h, 1) x
+                        min(foot speed / 0.15, 1), h = RSP_CLEAR_H; 0 for a foot at rest or held up
+  foot_slip       -2    [sync] Spot: sum over feet in contact of their horizontal speed
+  stance_long     -2    [sync] mean over feet of how long past 0.8 s the foot has stood, capped at
+                        0.5 s more, while a motion is commanded: the pressure against standing that
+                        swing_force gives the clock arm (the pure arm stood still under backward
+                        commands). 0.2 s air (air_time) to 0.8 s stance leaves the period free
+                        between about 0.5 and 1.6 s. Weights of the [sync] terms are first guesses.
   air_time_variance -1  Spot: all six legs take equal steps
   off_feet_support -5   ground force on coxa, femur, tibia as a share of body weight (v2)
   base_low        -5    how far the body is below 70 % of its standing height above the feet
@@ -73,7 +88,7 @@ from isaaclab_tasks.manager_based.locomotion.velocity.config.spot.mdp import rew
 
 from . import mdp_v1
 from .walk_asset import BASE_ABOVE_FEET
-from .walk_v2 import BASE, FEET, RspFlatV2EnvCfg
+from .walk_v2 import BASE, FEET, RspFlatV2EnvCfg, TripodGaitReward
 from .walk_v3 import TRIPOD_PHASE, ResidualTripodActionCfg, _apply_front_scan, _f, gait_phase_obs
 from .walk_v5 import RspMixedV5EnvCfg, avg_velocity_tracking, avg_yaw_tracking, joint_torque_sq
 
@@ -159,6 +174,52 @@ class clock_feet(ManagerTermBase):
         if at_least:                      # a foot above the target is as good as on it (stepping up)
             err = err.clamp(max=0.0)
         return (torch.exp(-err.square()) * swing).sum(dim=1) / 6
+
+
+class air_lift(ManagerTermBase):
+    """Lift of the feet in the air above where each left the ground, up to `height`, paid only
+    while the foot moves horizontally and a motion is commanded (no clock: any foot, any time)."""
+
+    def __init__(self, cfg, env):
+        super().__init__(cfg, env)
+        self.s = env.scene.sensors["contact_forces"]
+        self.a = env.scene["robot"]
+        self.si = [self.s.find_bodies(f"end_{n}")[0][0] for n in LEGS]
+        self.ai = [self.a.find_bodies(f"end_{n}")[0][0] for n in LEGS]
+        self.ref = torch.zeros(env.num_envs, 6, device=env.device)
+
+    def reset(self, env_ids=None):
+        ids = slice(None) if env_ids is None else env_ids
+        self.ref[ids] = self.a.data.body_pos_w[ids][:, self.ai, 2]
+
+    def __call__(self, env, height: float, v_ref: float = 0.15, contact: float = 1.0) -> torch.Tensor:
+        touch = self.s.data.net_forces_w[:, self.si, :].norm(dim=-1) > contact
+        z = self.a.data.body_pos_w[:, self.ai, 2]
+        self.ref = torch.where(touch, z, self.ref)
+        lift = ((z - self.ref) / height).clamp(0.0, 1.0)
+        speed = (self.a.data.body_lin_vel_w[:, self.ai, :2].norm(dim=-1) / v_ref).clamp(max=1.0)
+        return (lift * speed * ~touch).sum(dim=1) / 6 * _moving(env)
+
+
+def stance_long(env, sensor_cfg: SceneEntityCfg, after: float, span: float,
+                command_name: str = "base_velocity") -> torch.Tensor:
+    """Mean over feet of (contact time - after) / span, clipped to 0..1, while a motion is commanded."""
+    con = env.scene.sensors[sensor_cfg.name].data.current_contact_time[:, sensor_cfg.body_ids]
+    return ((con - after) / span).clamp(0.0, 1.0).mean(dim=1) * _moving(env, command_name)
+
+
+def _sync_rewards(r):
+    """RSP_CLOCK=2: the clock terms out, the indirect tripod terms in."""
+    feet = SceneEntityCfg("contact_forces", body_names=FEET)
+    r.swing_force = r.stance_speed = r.swing_height = None
+    r.gait_sync = RewTerm(func=TripodGaitReward, weight=_f("RSP_SYNC_W", 3.0), params={
+        "std": 0.1, "max_err": 0.2, "velocity_threshold": 0.05,
+        "asset_cfg": SceneEntityCfg("robot"), "sensor_cfg": SceneEntityCfg("contact_forces")})
+    r.air_lift = RewTerm(func=air_lift, weight=1.5, params={"height": _f("RSP_CLEAR_H", 0.04)})
+    r.foot_slip = RewTerm(func=spot.foot_slip_penalty, weight=-2.0, params={
+        "asset_cfg": SceneEntityCfg("robot", body_names=FEET), "sensor_cfg": feet, "threshold": 1.0})
+    r.stance_long = RewTerm(func=stance_long, weight=_f("RSP_STANCE_W", -2.0), params={
+        "sensor_cfg": feet, "after": 0.8, "span": 0.5})
 
 
 def _height_on_stance(env, asset_cfg: SceneEntityCfg, feet_cfg: SceneEntityCfg) -> torch.Tensor:
@@ -265,9 +326,12 @@ class RspScratchV1EnvCfg(RspFlatV2EnvCfg):
         super().__post_init__()
         _scratch_action(self)
         _commanded_joint_obs(self)
-        if _f("RSP_CLOCK", 1.0) > 0:
+        arm = int(_f("RSP_CLOCK", 1.0))
+        if arm == 1:
             self.observations.policy.gait_phase = ObsTerm(func=gait_phase_obs)
             self.observations.critic.gait_phase = ObsTerm(func=gait_phase_obs)
+        elif arm == 2:
+            _sync_rewards(self.rewards)
         else:
             self.rewards.swing_force = self.rewards.stance_speed = self.rewards.swing_height = None
         # No termination on a low body (run B, 11/17): with penalties at their right size a robot

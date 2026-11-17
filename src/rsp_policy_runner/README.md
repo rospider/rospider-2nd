@@ -9,7 +9,7 @@
 | `rsp_policy_runner/perception.py` | 깊이 점 → 앞 높이 격자(v3V 정책 입력), 중앙선 추종 각속도 명령 |
 | `rsp_policy_runner/front_scan_node.py` | ROS 2 노드. `depth` + `camera_info` + `imu` + TF → `front_scan`, `front_scan_unseen`. 격자는 `policy.json`에서 읽음 |
 | `rsp_policy_runner/servo_map.py` | 관절각(rad) ↔ 버스 서보 펄스. 표는 `rsp_description/config/servos.yaml`(ID, 방향, 영점 오프셋)에서 읽음 |
-| `rsp_policy_runner/servo_bridge.py` | ROS 2 노드. `joint_targets` → 펄스. 기본은 `servo_preview`만, `armed: true`면 `servo_command`(실물에서는 `/servo_controller`로 연결) |
+| `rsp_policy_runner/servo_bridge.py` | ROS 2 노드. `joint_targets` → 펄스. 기본은 `servo_preview`만, `armed: true`면 `servo_command`(실물에서는 `/servo_controller`로 연결). 시작할 때는 `joint_states`의 현재 자세에서 `start_s`(2초)에 걸쳐 목표로 옮김 |
 | `test/test_core.py` | ROS·Isaac 없이 도는 시험 |
 | `config/runner.yaml` | 노드만 따로 돌릴 때의 파라미터. 평소 설정은 `rsp_bringup/config/robot.yaml` |
 

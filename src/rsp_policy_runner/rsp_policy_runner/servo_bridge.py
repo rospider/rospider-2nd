@@ -10,8 +10,18 @@ the user's go-ahead; this repository does not move the robot on its own.
 Guards (both modes): a target outside the URDF limits x 0.95 is clipped; a jump larger than
 one tick of servo travel at top speed (from `rate_hz`, the policy rate) is limited to that step; joints missing
 from a message keep their last pulse; nothing is sent until a full first message arrived.
+
+Start (`start_s`, default 2 s): the output begins at the pose the robot is in and moves to the
+target over `start_s` (servo_map.PulseGuard). The pose comes from `joint_states`, which on the
+robot are the vendor's last COMMANDED positions (the vendor does not read back; measured
+2026-11-17: within 6 pulses of the real position while standing with torque on). If the legs
+were moved with torque off, or the servo table's direction of a joint differs from the vendor's,
+that pose is wrong for the joint and its first move is not slowed. Nothing is sent until
+joint_states with all joints arrived. start_s 0 = the first target goes out as it is.
 """
 from __future__ import annotations
+
+import math
 
 import numpy as np
 import rclpy
@@ -19,7 +29,7 @@ from rclpy.node import Node
 from sensor_msgs.msg import JointState
 
 from .core import urdf_joint_limits
-from .servo_map import ServoMap
+from .servo_map import PulseGuard, ServoMap
 
 
 class ServoBridge(Node):
@@ -31,6 +41,7 @@ class ServoBridge(Node):
         self.declare_parameter("rate_hz", 50.0)
         self.declare_parameter("max_pulse_step", 0)
         self.declare_parameter("duration", 0.0)
+        self.declare_parameter("start_s", 2.0)
         self.declare_parameter("servo_map", "")
         self.declare_parameter("urdf", "")
         self.declare_parameter("limit_factor", 0.95)
@@ -45,8 +56,11 @@ class ServoBridge(Node):
         self.names = self.map.names
         self.lo, self.hi = urdf_joint_limits(self.get_parameter("urdf").value, self.names,
                                              float(self.get_parameter("limit_factor").value))
-        self.last = None
+        start_s = float(self.get_parameter("start_s").value)
+        self.guard = PulseGuard(self.step, int(math.ceil(start_s * rate)))
+        self.current = None
         self.create_subscription(JointState, "joint_targets", self._on_target, 10)
+        self.create_subscription(JointState, "joint_states", self._on_state, 10)
         self.preview = self.create_publisher(JointState, "servo_preview", 10)
         self.servo_pub = None
         if self.get_parameter("armed").value:
@@ -54,22 +68,33 @@ class ServoBridge(Node):
             self.servo_pub = self.create_publisher(ServosPosition, "servo_command", 10)
         self.get_logger().warn(f"servo bridge: armed={self.servo_pub is not None} "
                                f"({'publishing servo_command' if self.servo_pub else 'dry run, servo_preview only'}), "
-                               f"{rate:.2f} Hz, step {self.step:.0f} pulses, move time {self.duration:.3f} s")
+                               f"{rate:.2f} Hz, step {self.step:.0f} pulses, move time {self.duration:.3f} s, "
+                               f"start over {start_s:.1f} s")
+
+    def _on_state(self, m: JointState):
+        if self.guard.last is not None:
+            return
+        idx = {n: i for i, n in enumerate(m.name)}
+        if all(n in idx for n in self.names):
+            self.current = np.array([self.map.rad_to_pulse(n, m.position[idx[n]]) for n in self.names], dtype=float)
 
     def _on_target(self, m: JointState):
         idx = {n: i for i, n in enumerate(m.name)}
-        if self.last is None and not all(n in idx for n in self.names):
-            return
         angle = np.array([m.position[idx[n]] if n in idx else np.nan for n in self.names])
         angle = np.clip(angle, self.lo, self.hi)
-        pulse = np.array([self.map.rad_to_pulse(n, a) if np.isfinite(a) else -1
-                          for n, a in zip(self.names, angle)], dtype=float)
-        if self.last is not None:
-            keep = pulse < 0
-            pulse[keep] = self.last[keep]
-            pulse = self.last + np.clip(pulse - self.last, -self.step, self.step)
-        pulse = np.round(pulse)
-        self.last = pulse
+        target = np.array([self.map.rad_to_pulse(n, a) if np.isfinite(a) else np.nan
+                           for n, a in zip(self.names, angle)], dtype=float)
+        first = self.guard.last is None
+        pulse = self.guard.apply(target, self.current)
+        if pulse is None:
+            if self.current is None and self.guard.start_ticks > 0:
+                self.get_logger().warn("servo bridge: waiting for joint_states with all joints (the start pose)",
+                                       throttle_duration_sec=2.0)
+            return
+        if first:
+            far = np.abs(target - self.guard.origin)
+            self.get_logger().warn(f"servo bridge: start, farthest joint {self.names[int(np.argmax(far))]} "
+                                   f"{far.max():.0f} pulses from its target")
         pv = JointState()
         pv.header.stamp = self.get_clock().now().to_msg()
         pv.name, pv.position = self.names, [float(p) for p in pulse]

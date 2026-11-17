@@ -67,6 +67,7 @@
     limit_factor: 0.95
     max_pulse_step: 0            # 0 = from the policy rate and the servo speed
     duration: 0.0                # 0 = one policy period
+    start_s: 2.0                 # from the pose the robot is in to the first target; 0 = no blend
 
 /**/leg_odom:
   ros__parameters:

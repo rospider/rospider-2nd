@@ -174,3 +174,27 @@ def test_servo_step_limit_follows_policy_rate():
     for hz in (50.0, 18.181818):
         assert sm.max_pulse_step(hz) > 0.5 * 2 * math.pi / hz / sm.rad_per_tick
     assert sm.max_pulse_step(50.0) == 28 and sm.max_pulse_step(18.181818) == 77
+
+
+def test_servo_start_from_current_pose():
+    """The first pulses are the pose the robot is in, the target is reached over the start
+    ticks, no message moves a servo more than the step, and nothing leaves before the pose is
+    known. Without the start blend the first target went out as it was (300 pulses in one tick)."""
+    from rsp_policy_runner.servo_map import PulseGuard
+    cur, tgt = np.array([500.0, 200.0, 700.0]), np.array([800.0, 210.0, 700.0])
+    g = PulseGuard(step=77, start_ticks=37)                    # 2 s at 18.18 Hz
+    assert g.apply(tgt) is None and g.apply(tgt, np.array([500.0, np.nan, 700.0])) is None
+    assert g.apply(np.array([800.0, np.nan, 700.0]), cur) is None      # first target incomplete
+    out = [g.apply(tgt, cur) for _ in range(40)]
+    moves = np.abs(np.diff(np.vstack([cur] + out), axis=0))
+    assert np.all(np.abs(out[0] - cur) <= 9) and moves.max() <= 9      # 300 pulses / 37 ticks
+    assert np.array_equal(out[36], tgt) and np.array_equal(out[-1], tgt)
+    # after the start: the step limit, and a missing joint keeps its pulse
+    assert np.array_equal(g.apply(np.array([400.0, np.nan, 700.0])), [723.0, 210.0, 700.0])
+    # a target that moves during the start is joined without a jump
+    g = PulseGuard(step=77, start_ticks=10)
+    out = [g.apply(np.array([600.0 + 40 * np.sin(i)]), np.array([300.0])) for i in range(12)]
+    assert np.abs(np.diff(np.concatenate([[300.0], np.ravel(out)]))).max() <= 77
+    assert out[10][0] == round(600.0 + 40 * np.sin(10))
+    # start_ticks 0: the old behaviour, no pose needed
+    assert np.array_equal(PulseGuard(step=77).apply(tgt), tgt)

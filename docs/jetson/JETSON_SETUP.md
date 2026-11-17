@@ -7,7 +7,9 @@ ROSpider 실물(Ultimate 키트)의 젯슨을 세팅하면서 실제로 진행�
 ## 작업 원칙
 
 - **로봇을 움직이지 않습니다.** 아래 [금지 작업](#금지-작업)을 지킵니다.
-- 젯슨은 읽기만 합니다(2026-11-07 사용자 지시). 파일 쓰기, 설정 변경, 서비스 재시작, 패키지 설치를 하지 않습니다.
+- 젯슨에 있던 파일, 설정, 서비스는 바꾸지 않습니다(2026-11-07 사용자 지시: 읽기만).
+  - **2026-11-17 변경(사용자 지시):** 기존 코드는 건드리지 않고 추가만 합니다. 우리 것은 새 폴더 `~/rsp_ws`에만 두고 [jetson-changes.md](../issues/jetson-changes.md)에 적습니다.
+  - 로봇을 움직이는 일과 드라이버를 끄고 켜는 일은 그때마다 사용자 지시가 있을 때만 합니다. 11/17의 받침대 위 구동 기록은 [실측 문서](../experiments/2026-11-17-robot-readonly-measurement.md) 14절과 16절에 있습니다.
 - 젯슨 기록은 이 문서(`docs/jetson/`), 젯슨용 도구는 `tools/jetson/`에 둡니다.
 
 ## 기준 문서
@@ -67,7 +69,7 @@ ROSpider 실물(Ultimate 키트)의 젯슨을 세팅하면서 실제로 진행�
 | USB 구성 | 네트워크, 시리얼(`/dev/ttyACM0`), README 드라이브 | `lsusb -t` |
 | 시계 | 2026-03-05로, 실제 날짜보다 약 8개월 늦음. 부팅 기록이 `Mar 5 20:02` 또는 1970년으로만 남음 | `date -u`, `last -a` |
 | 네트워크 | 핫스팟 `wlan0` 192.168.149.1 켜짐, 유선 꺼짐, 기본 경로는 USB로 연결된 PC 쪽 | `ip -br addr`, `ip route` |
-| Tailscale | 설치되지 않음 | `which tailscale` |
+| Tailscale | 1.104.7 설치됨(2026-11-17), `tailscaled` 활성, **로그인 전**(`Logged out`) | `tailscale version`, `tailscale status` |
 
 ## 진행 절차
 
@@ -221,6 +223,8 @@ ssh ubuntu@192.168.55.1 'timeout 60 python3 -' < tools/jetson/read_servos.py
 
 **폰 핫스팟 연결 문제 (2026-11-05):** 핫스팟 `WN-25042732`가 `WPA + TKIP` 전용으로 잡혀 있고, 폰에서는 비밀번호 오류와 연결 실패가 났습니다. `~/wifi_manager/wifi.py`에 연결을 지우고 `WPA + TKIP`으로 다시 만드는 코드가 있어, `nmcli`로 바꾼 설정이 재부팅 때 되돌아가는 것으로 보입니다. 사용자 요청으로 `wifi.py` 163~165행을 `rsn`, `ccmp`, `ccmp`로 바꿨습니다. 원본은 `~/wifi_manager/wifi.py.bak-tkip`에 있습니다. `wifi.service` 재시작 후에도 설정이 유지되고 PC 스캔에서 `WPA2 WPA3`(`pair_ccmp group_ccmp psk sae`)로 보이는 것을 확인했습니다. 실제 재부팅과 폰 접속은 아직 확인하지 않았습니다. 되돌리려면 `cp -p ~/wifi_manager/wifi.py.bak-tkip ~/wifi_manager/wifi.py` 후 `sudo systemctl restart wifi.service`를 실행합니다.
 
+**Tailscale 설치 (2026-11-17):** 사용자 요청으로 설치했습니다. 젯슨에 인터넷이 없어(`wlan0`은 핫스팟, 기본 경로는 USB의 PC 쪽이지만 PC가 NAT을 하지 않음) `apt`나 설치 스크립트를 쓰지 못했고, PC에서 `https://pkgs.tailscale.com/stable/ubuntu/pool/tailscale_1.104.7_arm64.deb`를 받아 저장소 `Packages`의 SHA256(`eed8d2dd…5039f`)과 맞는지 확인한 뒤 `scp`로 옮겨 `sudo dpkg -i`로 설치했습니다. 의존 패키지 `iptables`는 이미 있었습니다. `tailscaled.service`가 활성화되어 부팅 때 자동으로 뜹니다. 설치 전후로 `start_app_node.service`는 `active`였고 재시작하지 않았습니다. apt 저장소와 서명 키는 등록하지 않았으므로 `apt upgrade`로는 갱신되지 않습니다. **로그인은 아직 하지 않았습니다.** `sudo tailscale up`은 젯슨에 인터넷이 있고 시계가 맞아야 동작합니다(현재 시계는 1970년이라 TLS 인증서 검증이 실패합니다). 지우려면 `sudo dpkg --purge tailscale`을 실행합니다.
+
 **토크 해제 주의:** SDK의 `bus_servo_enable_torque(id, 1)`이 힘을 풉니다(`0x0B`). 인자 이름과 반대이며, 제조사 도구의 `unloadBusServo`(`掉电`)가 이 값을 씁니다. `0`(`0x0C`)을 보내면 다리 토크가 꺼지지 않았습니다. 부팅 직후(약 1분)에는 `ros2 topic pub --once`로 보낸 해제가 전달되지 않았고, `-r 2 -t 3`으로 세 번 보내자 적용됐습니다.
 
 **다리 조립 오류 발견 (2026-11-06):** 삼각보행이 이상하다는 보고로 서보 ID와 장착 위치를 확인했습니다. 서 있는 상태에서 공식 배치상 LF인 ID 5(coxa), 3(femur), 1(tibia)의 토크를 풀자, 사용자 확인으로 **coxa는 LF 자리에서, femur와 tibia는 RR 자리에서** 풀렸습니다. 즉 LF용 femur·tibia 서보(ID 3, 1)가 달린 다리 묶음이 RR 자리에 조립되어 있었습니다. 11/3 분해 때 다리를 "부품 3개 + 서보 2개" 단위로 떼어 무게를 쟀으므로, 재조립 때 다리 묶음 자리가 바뀐 것으로 봅니다. 좌우 다리는 서로 거울 형태이고 공식 `config.py`의 방향 값도 좌우가 반대이므로, 바뀐 다리는 반대 방향으로 움직입니다. 이전에 보고된 삼각보행 이상과 좌우 반전 느낌의 유력 원인입니다. 이어서 ID 5, 3, 1의 토크를 다시 걸고(`enable_torque: [1, 0]`, `0x0C`, 위치 명령 없이 현재 자세 고정) ID 16, 14를 풀자 **LF 자리**에서 풀렸습니다. 따라서 LF와 RR의 다리 묶음(femur·tibia 서보 쌍)이 서로 맞바뀐 것이 확정됐고, 맞바꾸기로 바로잡습니다. 다른 다리도 바뀌었을 수 있으므로 재조립 뒤 18개 전부를 [trace_servo_ids.py](../../tools/jetson/trace_servo_ids.py)나 다리별 토크 해제로 다시 확인합니다.
@@ -245,6 +249,16 @@ ssh ubuntu@192.168.55.1 'timeout 60 python3 -' < tools/jetson/read_servos.py
 **다리 자리 확인 결과 (2026-11-06, LF↔RR 재조립 후):** 다리 18개 토크를 풀고, 사용자가 표 순서대로 관절을 손으로 움직이는 동안 위치를 기록했습니다. LF(5, 3, 1), RF(6, 4, 2), RM(12, 10, 8), RR(18, 16, 14)은 만진 시간대에 그 다리의 ID만 바뀌어 제자리로 판단합니다. LM(11, 9, 7)과 LR(17, 15, 13)은 이 기록만으로는 확정하지 못했지만, 다리별 시간 묶음이 LM 자리 {11, 15, 13}, LR 자리 {17, 9, 7}로 나뉘어 아래 묶음이 바뀐 배치와 맞았습니다. 재부팅 후 다른 서보는 모두 힘이 걸린 상태에서 LM femur(ID 9) 하나만 풀자 **LR 자리**의 femur가 풀려, **LM과 LR의 femur·tibia 묶음이 서로 맞바뀐 것이 확정**됐습니다. LF↔RR과 같은 방식(coxa는 몸통에 그대로, 아래 묶음만 바뀜)입니다. LM은 B조, LR은 A조라서 삼각보행 순서가 엉키는 원인이 됩니다. 같은 쪽이라 거울 방향 문제는 없어 서 있는 자세 값은 정상으로 보였습니다.
 
 **다른 서보를 모두 건 채 하나만 푸는 방법이 가장 확실했습니다.** 여러 개를 풀고 위치를 기록하는 방식은 다리가 함께 흔들려 구분이 흐려졌습니다.
+
+### 8. 읽기 전용 실측 — 1차 완료 (2026-11-17)
+
+로봇을 움직이지 않고 잴 수 있는 값(주기, 지연, IMU, 라이다, 깊이, TF, 서보, 젯슨 자원, 오디오)을 쟀습니다. **전체 결과는 [2026-11-17-robot-readonly-measurement.md](../experiments/2026-11-17-robot-readonly-measurement.md)에 있습니다.**
+
+- **서보 ID 1(`tibia_LF`)이 응답하지 않습니다.** 나머지 23개는 정상으로 읽혔습니다.
+- 드라이버가 떠 있을 때는 [read_servos_ros.py](../../tools/jetson/read_servos_ros.py)로, 센서 토픽은 [sensor_snapshot.py](../../tools/jetson/sensor_snapshot.py)로 읽습니다. 둘 다 젯슨에 파일을 남기지 않습니다.
+- **`get_state` 서비스에서 `get_voltage`와 `get_torque_state`는 켜지 않습니다.** 둘 다 공식 노드가 SDK에 없는 함수를 불러 드라이버가 죽습니다(`get_torque_state`는 코드로만 확인).
+- 응답 없는 서보를 읽어도 드라이버는 멈추지 않았습니다.
+- 측정 도중 배터리 문제로 사용자가 전원을 껐습니다. 남은 측정 목록은 위 문서 12절에 있습니다.
 
 ## 결정 사항
 
@@ -284,7 +298,7 @@ ssh ubuntu@192.168.55.1 'timeout 60 python3 -' < tools/jetson/read_servos.py
 - 시계가 재부팅마다 되돌아가는 정확한 원인
 - 출하 후 다른 사용자가 있었는지 (현재 부팅 직전에 AP 대역 `192.168.149.185`에서 SSH 접속한 기록이 있습니다. 시계가 1970년이던 때입니다.)
 
-Tailscale의 `orin`은 이 젯슨이 아닙니다. 이 젯슨에는 Tailscale이 설치되어 있지 않습니다.
+Tailscale의 `orin`은 이 젯슨이 아닙니다. 이 젯슨의 Tailscale은 2026-11-17에 설치만 했고 아직 tailnet에 로그인하지 않았습니다.
 
 ## 출처 메모
 

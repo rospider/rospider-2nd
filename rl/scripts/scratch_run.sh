@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# From-scratch walking (docs/design/scratch-plan.md, walk_scratch.py): both arms, two stages each.
+# From-scratch walking (docs/design/scratch-plan.md, walk_scratch.py): arms clock / pure / sync, two stages each.
 #
 #   rl/scripts/scratch_run.sh [iterations per stage, default 1500] [arms, default "clock pure"]
 #
@@ -47,7 +47,7 @@ stage() {  # name "env assignments" [start checkpoint]
 }
 
 for arm in $ARMS; do
-  [ "$arm" = clock ] && K="RSP_CLOCK=1" || K="RSP_CLOCK=0"
+  case "$arm" in clock) K="RSP_CLOCK=1" ;; sync) K="RSP_CLOCK=2" ;; *) K="RSP_CLOCK=0" ;; esac
   stage ${arm}_1 "$K"
   stage ${arm}_2 "$K $ALL" $OUT/${arm}_1.pt
 done

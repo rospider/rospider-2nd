@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+import numpy as np
 import yaml
 
 
@@ -62,3 +63,43 @@ class ServoMap:
         top speed. A step limit sized for another rate cuts the gait (30 pulses at 18 Hz is
         2.28 rad/s, below the tripod prior's femur peak of 3.14)."""
         return int(math.ceil(self.velocity / rate_hz / self.rad_per_tick))
+
+
+@dataclass
+class PulseGuard:
+    """Limits on the pulses that leave the servo bridge, without ROS.
+
+    Start: the first output is the pose the robot is in (`current`), and over `start_ticks`
+    messages the output moves from that pose to the target (a blend, so a target that is
+    already walking is joined smoothly). Without it the first target went out as it was, with a
+    move time of one tick: from any pose other than the stance the legs jumped at top speed.
+    After the start, and during it, one message changes a servo by at most `step` pulses.
+    start_ticks 0 = no start blend, the first target goes out as it is (the old behaviour).
+    """
+    step: float
+    start_ticks: int = 0
+    last: np.ndarray | None = None
+    origin: np.ndarray | None = None
+    n: int = 0
+
+    def apply(self, target, current=None):
+        """target: pulses, NaN = keep the last pulse. current: pulses of the pose the robot is
+        in, needed until the first output. Returns the pulses to send, or None while it cannot
+        start (first target incomplete, or the current pose unknown)."""
+        target = np.asarray(target, dtype=float)
+        if self.last is None:
+            if not np.all(np.isfinite(target)):
+                return None
+            if self.start_ticks > 0:
+                if current is None or not np.all(np.isfinite(current)):
+                    return None
+                self.origin = np.round(np.asarray(current, dtype=float))
+            else:
+                self.origin = target.copy()
+            self.last = self.origin.copy()
+        target = np.where(np.isfinite(target), target, self.last)
+        self.n += 1
+        if self.n < self.start_ticks:
+            target = self.origin + self.n / self.start_ticks * (target - self.origin)
+        self.last = np.round(self.last + np.clip(target - self.last, -self.step, self.step))
+        return self.last
