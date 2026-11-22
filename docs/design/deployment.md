@@ -11,6 +11,7 @@
   - 시뮬 대조(`check_runner_parity.py`) PASS: 관측 차이 최대 3.5e-6, 관절 목표 차이 6e-8 rad.
   - 측정 관절값으로 학습했습니다(`RSP_OBS_CMD=0`). 실물 실행 노드는 명령값을 넣으므로(`joint_source: command`) 이 차이는 남아 있습니다.
   - 받침대 위 첫 시험용입니다. 실물에서는 아직 돌리지 않았습니다.
+- **평지 정책 v2 (11/18 새벽):** `data/outputs/scratch_v2/policy_c3` (`Rsp-Scratch-v2`, 실측 서보 속도와 지연, 명령값 관측으로 학습, 걸음 박자 0.7~1.3 Hz를 실행 노드 `gait_hz`로 조절 가능). 시뮬 대조 PASS(`--joints command`). 실물에서는 아직 돌리지 않았습니다. 결과는 [scratch-plan.md](scratch-plan.md) 8.3~8.5에 있습니다. 앞선 `policy_a2`는 c3로 대체됐습니다.
 - **이전 정책 (50 Hz):** `data/outputs/night/final/policy_v3v2r2`. 18 Hz로 돌리면 0.39로 떨어져서 실물에는 쓰지 않습니다.
 - **v3V2R2 설명:**
   - v3V2R2입니다. 앞 지도는 x 0.22–0.62 m이고, 지연 0–40 ms와 빈 칸 20 %로 학습했습니다.

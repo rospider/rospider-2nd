@@ -1,0 +1,67 @@
+import math
+from pathlib import Path
+
+import numpy as np
+
+from rsp_arm.follow import TICK, Servo, arc_length, follow, line_path, nearest, plan
+from rsp_arm.kinematics import Arm
+
+URDF = Path(__file__).resolve().parents[2] / "rsp_description" / "urdf" / "rospider.urdf"
+
+
+def test_zero_pose_points_up():
+    arm = Arm(URDF)
+    p, R = arm.fk(np.zeros(5))
+    # joint1 origin 0.0826 above base_link, then 0.043 + 0.080 + 0.0806 + 0.0495 + 0.080 straight up
+    assert abs(p[2] - (0.082583 + 0.043027 + 0.08 + 0.080556 + 0.049547 + 0.08)) < 2e-3
+    assert abs(arm.pose(np.zeros(5))[3] + math.pi / 2) < 0.02      # tool axis straight up = pitch -90 deg
+
+
+def test_ik_returns_to_the_pose_it_was_given():
+    arm = Arm(URDF)
+    rng = np.random.default_rng(0)
+    for _ in range(20):
+        q = np.array([rng.uniform(-1, 1), -rng.uniform(0.2, 1.2), -rng.uniform(0.3, 1.5), -rng.uniform(0.2, 1.2), 0.0])
+        want = arm.pose(q)
+        got, ok = arm.ik(want[:3], want[3], q + rng.uniform(-0.15, 0.15, 5) * [1, 1, 1, 1, 0])
+        assert ok
+        assert np.abs(arm.pose(got) - want).max() < 3e-4
+
+
+def test_out_of_reach_is_reported():
+    arm = Arm(URDF)
+    _, ok = arm.ik([0.60, 0.0, 0.0], math.radians(60), [0, -0.8, -0.8, -0.5, 0])
+    assert not ok
+
+
+def test_length_scale_moves_the_tip():
+    q = [0.2, -0.7, -0.9, -0.6, 0.0]
+    a, b = Arm(URDF).fk(q)[0], Arm(URDF, length_scale=1.1).fk(q)[0]
+    assert 0.01 < np.linalg.norm(a - b) < 0.05
+
+
+def test_servo_play_and_ticks():
+    s = Servo(deadband=np.full(5, 2.0), lag_s=0.01)
+    s.reset(np.zeros(5))
+    for _ in range(200):
+        s.step(np.full(5, 1.5 * TICK), 0.001)      # inside the deadband: does not move
+    assert np.abs(s.q).max() < 1e-9
+    for _ in range(500):
+        s.step(np.full(5, 10.2 * TICK), 0.001)     # rounds to 10 ticks, stops 2 ticks short
+    assert np.allclose(s.q, 8 * TICK, atol=1e-4)
+
+
+def test_nearest_on_a_line():
+    path = line_path([0, 0, 0], [0.2, 0, 0], 0.002)
+    s, c, tan = nearest(path, arc_length(path), np.array([0.05, 0.003, 0.001]))
+    assert abs(s - 0.05) < 1e-9 and np.allclose(c, [0.05, 0, 0]) and np.allclose(tan, [1, 0, 0])
+
+
+def test_follow_with_an_ideal_servo_stays_on_the_line():
+    arm = Arm(URDF)
+    path = line_path([0.22, -0.03, 0.0], [0.22, 0.03, 0.0], 0.002)
+    pitch = math.radians(70)
+    assert plan(arm, path, pitch)[1].all()
+    r = follow(arm, path, pitch, speed=0.010, deadband=(0.0, 0.0), lag_s=0.02)
+    assert r["side_rms"] < 0.0015 and r["height_rms"] < 0.0015     # only the 0.24 deg ticks are left
+    assert abs(r["speed_mean"] - 0.010) < 0.001

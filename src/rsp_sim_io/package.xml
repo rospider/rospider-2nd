@@ -9,6 +9,8 @@
   <exec_depend>std_msgs</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
   <exec_depend>servo_controller_msgs</exec_depend>
   <exec_depend>ros_robot_controller_msgs</exec_depend>
   <export>

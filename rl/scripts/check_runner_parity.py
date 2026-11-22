@@ -23,6 +23,8 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--policy_dir", required=True)
 parser.add_argument("--task", required=True)
 parser.add_argument("--steps", type=int, default=300)
+parser.add_argument("--joints", default="measured", choices=["measured", "command"],
+                    help="command: the runner uses its own last target as the joint state (joint_source: command on the robot)")
 AppLauncher.add_app_launcher_args(parser)
 args, _ = parser.parse_known_args()
 args.headless = True
@@ -77,6 +79,7 @@ pr = TripodPrior(c.joint_names, c.prior)
 obs = env.reset()[0]["policy"]
 pr.phase = float(act.phase[0])
 last = np.zeros(18)
+q_cmd, dq_cmd = c.default_pos.copy(), np.zeros(18)
 worst = {t["name"]: 0.0 for t in c.terms}
 worst_target = 0.0
 bounds, o = [], 0
@@ -91,6 +94,8 @@ for k in range(args.steps):
             "velocity_commands": u.command_manager.get_command("base_velocity")[0].cpu().numpy(),
             "joint_pos": (d.joint_pos[0, jidx] - d.default_joint_pos[0, jidx]).cpu().numpy(),
             "joint_vel": d.joint_vel[0, jidx].cpu().numpy(), "actions": last, "gait_phase": pr.phase_obs()}
+    if args.joints == "command":                   # as runner_node.py with joint_source: command
+        vals["joint_pos"], vals["joint_vel"] = q_cmd - c.default_pos, dq_cmd
     sim = obs[0].cpu().numpy()
     if "front_scan" in worst:
         name, a, b = [x for x in bounds if x[0] == "front_scan"][0]
@@ -103,8 +108,10 @@ for k in range(args.steps):
     target = c.default_pos + prior + c.scale * action
     obs, _, term, trunc, _ = env.step(torch.tensor(action[None, :], device=u.device))
     obs = obs["policy"]
-    sim_target = act.processed_actions[0].cpu().numpy()
+    # act.sent = the target before the action delay: what the runner sends (walk_v3.py)
+    sim_target = getattr(act, "sent", act.processed_actions)[0].cpu().numpy()
     worst_target = max(worst_target, float(np.abs(target - sim_target).max()))   # same joint order (export)
+    dq_cmd, q_cmd = (target - q_cmd) / u.step_dt, target.copy()
     last = action.astype(np.float64)
     if bool(term[0] | trunc[0]):
         print(f"episode ended at step {k}; stopping the comparison there")

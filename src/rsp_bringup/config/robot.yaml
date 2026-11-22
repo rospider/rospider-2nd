@@ -60,6 +60,8 @@
     residual_scale: 1.0
     lowpass_hz: 0.0
     input_timeout: 0.2
+    cmd_timeout: 0.5             # no cmd_vel for this long = stop; 0 = keep the last command
+    gait_hz: 0.0                 # 0 = the step rate in policy.json; else the gait clock's rate [Hz]
 
 /**/servo_bridge:
   ros__parameters:

@@ -120,7 +120,19 @@ class RspScratchV1PPORunnerCfg(RspFlatV1PPORunnerCfg):
 
 
 @configclass
+class RspScratchV2PPORunnerCfg(RspScratchV1PPORunnerCfg):
+    """Rsp-Scratch-v2 (walk_scratch.py): v1's settings, its own log folder."""
+    experiment_name = "rsp_scratch_v2"
+
+
+@configclass
 class RspScratchMixedV1PPORunnerCfg(RspScratchV1PPORunnerCfg):
     """Stairs and rough ground from the flat from-scratch policy (walk_scratch.py). Rounds resume
     with learning_rate 1e-5, as the v4/v5 rounds do (stairs-training.md 12.2)."""
     experiment_name = "rsp_scratch_mixed_v1"
+
+
+@configclass
+class RspScratchHouseV1PPORunnerCfg(RspScratchV1PPORunnerCfg):
+    """Rsp-ScratchHouse-v1 (walk_scratch.py): building stairs, rough and flat ground."""
+    experiment_name = "rsp_scratch_house_v1"

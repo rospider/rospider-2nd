@@ -17,7 +17,10 @@ stop for `input_timeout` s the node holds the stance and stops the gait clock.
 Parameters: policy_dir (folder with policy.onnx and policy.json), urdf (file with the joint
 limits), limit_factor [0.95, as in training], enabled, joint_source (readback: joint_states |
 command: the node's own last target), residual_scale [1.0: share of the policy's correction
-that is applied, 0 = the tripod prior alone; can be changed while running], lowpass_hz, input_timeout, obs_log (CSV of observation and action per tick).
+that is applied, 0 = the tripod prior alone; can be changed while running], lowpass_hz, input_timeout,
+cmd_timeout [0.5 s without cmd_vel = zero command; 0 = keep the last command], gait_hz [step rate of
+the gait clock; 0 = the rate in policy.json; only for a policy trained over a range of rates, RSP_CLOCK_HZ;
+can be changed while running], obs_log (CSV of observation and action per tick).
 """
 from __future__ import annotations
 
@@ -48,6 +51,8 @@ class PolicyRunner(Node):
         p("residual_scale", 1.0)
         p("lowpass_hz", 0.0)
         p("input_timeout", 0.2)
+        p("cmd_timeout", 0.5)
+        p("gait_hz", 0.0)
         p("obs_log", "")
         d = pathlib.Path(self.get_parameter("policy_dir").value)
         if not (d / "policy.onnx").exists() or not (d / "policy.json").exists():
@@ -71,6 +76,8 @@ class PolicyRunner(Node):
         self.ang_vel, self.grav, self.cmd = np.zeros(3), GRAVITY.copy(), np.zeros(3)
         self.front = None
         self.t_imu = self.t_joint = 0.0
+        self.t_cmd = 0.0
+        self.freq_hz = float(self.prior.p["freq_hz"])
         log = str(self.get_parameter("obs_log").value)
         self.log = open(log, "w") if log else None
         self.create_subscription(Imu, "imu", self._imu, 10)
@@ -93,6 +100,7 @@ class PolicyRunner(Node):
 
     def _cmd(self, m: Twist):
         self.cmd = np.array([m.linear.x, m.linear.y, m.angular.z])
+        self.t_cmd = time.monotonic()
 
     def _joints(self, m: JointState):
         if self.get_parameter("joint_source").value != "readback":
@@ -115,7 +123,13 @@ class PolicyRunner(Node):
         stale = (now - self.t_imu > self.get_parameter("input_timeout").value
                  or (self.get_parameter("joint_source").value == "readback"
                      and now - self.t_joint > self.get_parameter("input_timeout").value))
-        cmd = np.zeros(3) if stale else self.cmd
+        # a command that stopped arriving is a stop (2026-11-17: the robot walked on at the last
+        # speed after the publisher had ended)
+        t_out = float(self.get_parameter("cmd_timeout").value)
+        old = t_out > 0 and now - self.t_cmd > t_out
+        cmd = np.zeros(3) if stale or old else self.cmd
+        hz = float(self.get_parameter("gait_hz").value)
+        self.prior.p["freq_hz"] = hz if hz > 0 else self.freq_hz
         values = {"base_ang_vel": self.ang_vel, "projected_gravity": self.grav, "velocity_commands": cmd,
                   "joint_pos": self.q - self.c.default_pos, "joint_vel": self.dq, "actions": self.last_action,
                   "gait_phase": self.prior.phase_obs()}

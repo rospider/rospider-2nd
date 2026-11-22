@@ -115,6 +115,30 @@ class ResidualTripodAction(JointPositionAction):
         self._ramp_last = torch.zeros(self.num_envs, n, device=dev)
         self._ramp_fresh = torch.ones(self.num_envs, dtype=torch.bool, device=dev)
         self._sub = 0
+        # Servo speed (11/17): the real servos turned at 3.0-3.6 rad/s without load, not the 5.82 of
+        # the data sheet, and followed the walking commands 50-120 ms late (docs/experiments/
+        # 2026-11-17-robot-readonly-measurement.md 14, 16.1). RSP_SERVO_VEL="lo,hi" [rad/s]: the PD
+        # target moves toward the commanded position at most at a speed drawn per environment at
+        # reset from that range, as a position servo with a speed cap does. "0,0" = off (the target
+        # jumps or ramps as before; only the simulator's joint velocity limit of 5.82 applies).
+        lo, hi = (float(v) for v in (os.environ.get("RSP_SERVO_VEL") or "0,0").split(","))
+        self._svel = (lo, hi)
+        self._vmax = torch.full((self.num_envs, 1), hi, device=dev)
+        self._vel_last = torch.zeros(self.num_envs, n, device=dev)
+        self._vel_fresh = torch.ones(self.num_envs, dtype=torch.bool, device=dev)
+        # Step rate (11/17, user: the pace should be adjustable later). RSP_CLOCK_HZ="lo,hi": the
+        # clock's rate is drawn per environment at reset from that range instead of the fixed
+        # cfg.freq_hz, so a policy learns to follow the clock at any rate in the range and the
+        # runner can be given another rate while it runs (parameter gait_hz). "0,0" = fixed.
+        lo, hi = (float(v) for v in (os.environ.get("RSP_CLOCK_HZ") or "0,0").split(","))
+        self._clock_hz = (lo, hi)
+        self._freq = torch.full((self.num_envs,), cfg.freq_hz, device=dev)
+        # What the servo bridge was last sent: the target before the action delay. On the robot this
+        # is the only joint value there is (the vendor joint states are the commanded positions,
+        # and the runner uses its own last target), so the commanded-joint observation
+        # (walk_scratch.commanded_joints) reads this, not the delayed target the servos act on.
+        # After a reset it is the stance, as the runner starts.
+        self.sent = self._asset.data.default_joint_pos[:, self._joint_ids].clone()
         # Front map blackout (11/14): RSP_SCAN_BLACKOUT = share of episodes in which the whole
         # front map reads 0 (camera off or looking elsewhere), so the policy can also walk blind.
         self._blackout_p = _f("RSP_SCAN_BLACKOUT", 0.0)
@@ -129,6 +153,11 @@ class ResidualTripodAction(JointPositionAction):
         self._fresh_hold[ids] = True
         self._t_acc[ids] = 0.0
         self._ramp_fresh[ids] = True
+        self._vel_fresh[ids] = True
+        self.sent[ids] = self._asset.data.default_joint_pos[ids][:, self._joint_ids]
+        if self._clock_hz[1] > 0:
+            self._freq[ids] = self._clock_hz[0] + (self._clock_hz[1] - self._clock_hz[0]) * torch.rand(k, device=self.device)
+        self._vmax[ids] = self._svel[0] + (self._svel[1] - self._svel[0]) * torch.rand(k, 1, device=self.device)
         if self._blackout_p > 0:
             self.scan_black[ids] = torch.rand(k, device=self.device) < self._blackout_p
         if self._delay_max > 0:
@@ -145,7 +174,7 @@ class ResidualTripodAction(JointPositionAction):
         vx, wz = cmd[:, 0], cmd[:, 2]
         moving = (cmd[:, :2].norm(dim=1) > c.move_threshold) | (wz.abs() > c.move_threshold)
         dt = self._env.step_dt
-        self.phase = torch.where(moving, torch.remainder(self.phase + 2 * math.pi * c.freq_hz * dt, 2 * math.pi),
+        self.phase = torch.where(moving, torch.remainder(self.phase + 2 * math.pi * self._freq * dt, 2 * math.pi),
                                  self.phase)
         theta = self.phase[:, None] + self._leg_phase[None, :]
         lift = torch.clamp(torch.sin(theta), min=0.0) * moving[:, None]
@@ -159,6 +188,7 @@ class ResidualTripodAction(JointPositionAction):
             a_y = torch.clamp(cmd[:, 1] * c.lat_gain * 0.25 / c.freq_hz, -c.lat_max, c.lat_max) * moving
             self.prior = self.prior - torch.cos(theta) * a_y[:, None] * self._lat[None, :]
         self._processed_actions = self._processed_actions + self.prior
+        self.sent = self._processed_actions.clone()
         if self._delay_max > 0:
             self._hist = torch.roll(self._hist, 1, dims=0)
             self._hist[0] = self._processed_actions
@@ -182,12 +212,21 @@ class ResidualTripodAction(JointPositionAction):
             self._sub = 0
 
     def apply_actions(self):
-        if not self.ramp:
+        if not self.ramp and self._svel[1] <= 0:
             return super().apply_actions()
-        n = self._env.cfg.decimation
-        self._sub = min(self._sub + 1, n)
-        self._ramp_last = self._ramp_from + (self._processed_actions - self._ramp_from) * (self._sub / n)
-        self._asset.set_joint_position_target(self._ramp_last, joint_ids=self._joint_ids)
+        target = self._processed_actions
+        if self.ramp:
+            n = self._env.cfg.decimation
+            self._sub = min(self._sub + 1, n)
+            self._ramp_last = self._ramp_from + (self._processed_actions - self._ramp_from) * (self._sub / n)
+            target = self._ramp_last
+        if self._svel[1] > 0:
+            self._vel_last = torch.where(self._vel_fresh[:, None], target, self._vel_last)
+            self._vel_fresh[:] = False
+            step = self._vmax * self._env.physics_dt
+            target = self._vel_last + torch.maximum(torch.minimum(target - self._vel_last, step), -step)
+            self._vel_last = target
+        self._asset.set_joint_position_target(target, joint_ids=self._joint_ids)
 
     def phase_obs(self) -> torch.Tensor:
         return torch.stack((torch.sin(self.phase), torch.cos(self.phase)), dim=-1)

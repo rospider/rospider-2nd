@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>rsp_arm</name>
+  <version>0.0.1</version>
+  <description>ROSpider arm: kinematics from the URDF and following a line with the arm tip (seam-tracking imitation). Numpy only so far, no ROS node.</description>
+  <maintainer email="danny20049090@gmail.com">donghee</maintainer>
+  <license>Proprietary (internal use)</license>
+  <exec_depend>rclpy</exec_depend>
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

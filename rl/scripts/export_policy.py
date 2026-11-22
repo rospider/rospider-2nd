@@ -115,7 +115,9 @@ contract = {
         "gait_phase": "[sin(phase), cos(phase)]; phase advances 2 pi freq_hz dt only while a motion is commanded",
     },
     "actuator": {"kp": 100.0, "kd": 2.0, "effort_limit": 2.45, "velocity_limit": 5.82,
-                 "note": "simulated implicit PD; real HX-35H bus servos take position targets"},
+                 "note": "simulated implicit PD; real HX-35H bus servos take position targets",
+                 "training": {k: os.environ.get(k, "") for k in (
+                     "RSP_SERVO_VEL", "RSP_ACT_DELAY", "RSP_SERVO_RAMP", "RSP_OBS_CMD", "RSP_DECIMATION")}},
 }
 if "front_scan" in group:
     from rsp_rl.tasks.walk_v3 import FRONT_SCAN

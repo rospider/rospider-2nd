@@ -76,6 +76,7 @@ manager has no switch for it; mirror augmentation; annealing the clock out (deci
 from __future__ import annotations
 
 import math
+import os
 
 import torch
 from isaaclab.envs import mdp
@@ -235,6 +236,36 @@ def base_low(env, minimum_height: float, asset_cfg: SceneEntityCfg, feet_cfg: Sc
     return (minimum_height - _height_on_stance(env, asset_cfg, feet_cfg)).clamp(min=0.0) / minimum_height
 
 
+class climb_gain(ManagerTermBase):
+    """Height gained, as a rate [m/s]: how far the mean of the three lowest feet rose above its
+    highest value so far in this episode. Summed over an episode (x weight) it is the height
+    climbed, so standing in front of a riser earns nothing and stepping up and down in place
+    earns once (house stairs, 11/22: the policy stood in front of risers of 12 cm and more).
+    The three lowest feet: a lifted tripod does not count. One step pays at most `cap` m."""
+
+    def __init__(self, cfg, env):
+        super().__init__(cfg, env)
+        self.top = torch.full((env.num_envs,), float("nan"), device=env.device)
+
+    def reset(self, env_ids=None):
+        self.top[slice(None) if env_ids is None else env_ids] = float("nan")
+
+    def __call__(self, env, feet_cfg: SceneEntityCfg, cap: float = 0.03) -> torch.Tensor:
+        a = env.scene[feet_cfg.name]
+        h = a.data.body_pos_w[:, feet_cfg.body_ids, 2].sort(dim=1).values[:, :3].mean(dim=1)
+        top = torch.where(torch.isnan(self.top), h, self.top)
+        gain = (h - top).clamp(min=0.0, max=cap)
+        self.top = torch.maximum(top, h)
+        return gain / env.step_dt
+
+
+def over_tilt(env, limit: float, asset_cfg: SceneEntityCfg = SceneEntityCfg("robot")) -> torch.Tensor:
+    """Body tilt beyond `limit` [rad]. Stairs of 18 cm on a 28 cm tread slope 33 deg, so the body
+    has to tilt that much; past about 40 deg it goes over backwards (q5, 11/22: 65 deg at 18 cm)."""
+    g = env.scene[asset_cfg.name].data.projected_gravity_b
+    return (torch.acos((-g[:, 2]).clamp(-1.0, 1.0)) - limit).clamp(min=0.0)
+
+
 def stand_pose(env, asset_cfg: SceneEntityCfg, command_name: str = "base_velocity") -> torch.Tensor:
     return mdp.joint_deviation_l1(env, asset_cfg) * ~_moving(env, command_name)
 
@@ -292,7 +323,10 @@ class commanded_joints(ManagerTermBase):
     def __call__(self, env, vel: bool = False) -> torch.Tensor:
         term = env.action_manager.get_term("joint_pos")
         a = env.scene["robot"]
-        rel = term.processed_actions - a.data.default_joint_pos[:, term._joint_ids]
+        # term.sent, not processed_actions: the target before the action delay, and the stance
+        # after a reset (11/17: processed_actions is the delayed target and is stale after a
+        # reset, which the runner on the robot never sees; check_runner_parity.py --joints command)
+        rel = term.sent - a.data.default_joint_pos[:, term._joint_ids]
         if not vel:
             return rel
         if self.prev is None:
@@ -358,6 +392,49 @@ class RspScratchV1EnvCfg_PLAY(RspScratchV1EnvCfg):
         self.events.actuator_gains = None
 
 
+# ---- v2: the servo as measured on the robot (docs/design/scratch-plan.md section 8) ---------------
+#
+# Rsp-Scratch-v2 is the clock arm of v1 with the settings of its stage 3 fixed as defaults, plus
+# what the robot showed on 2026-11-17 (servo tests and two policy runs on the stand):
+#   RSP_SERVO_VEL   3.0,3.6  servo speed [rad/s], drawn per episode (v1: 5.82, the data sheet)
+#   RSP_ACT_DELAY   2        target 0..2 policy ticks late (v1: 0..1); the servos followed 50-120 ms late
+#   RSP_OBS_CMD     1        joint observation = commanded targets, which is all the robot has
+#   RSP_DECIMATION 11, RSP_SERVO_RAMP 1, all-direction commands, stand pose weight -2: as v1 stage 3
+# Each is only a default: the same variable in the environment overrides it, so a later
+# measurement (speed under load, another battery voltage) needs no code change. The walking
+# speed itself stays a command: the policy is trained over RSP_SCR_VX / VY / WZ and the robot is
+# sent any speed inside that range on cmd_vel.
+V2_DEFAULTS = {
+    "RSP_DECIMATION": "11", "RSP_SERVO_RAMP": "1", "RSP_ACT_DELAY": "2", "RSP_SERVO_VEL": "3.0,3.6",
+    "RSP_OBS_CMD": "1", "RSP_CLOCK": "1",
+    "RSP_SCR_VX": "-0.10,0.22", "RSP_SCR_VY": "-0.08,0.08", "RSP_SCR_WZ": "-0.6,0.6",
+}
+
+
+@configclass
+class RspScratchV2EnvCfg(RspScratchV1EnvCfg):
+    def __post_init__(self):
+        import os
+        for k, v in V2_DEFAULTS.items():
+            if not os.environ.get(k):
+                os.environ[k] = v
+        super().__post_init__()
+        self.rewards.stand_pose.weight = _f("RSP_STAND_W", -2.0)
+        # RSP_FLAT_W (11/18): a2, a3 and b1 walk with 3-4.5 deg RMS roll (clock_3 1.3) and the
+        # term earns only -0.012 per episode at -2.5, so tilting costs nothing. Default unchanged.
+        self.rewards.flat_orientation.weight = _f("RSP_FLAT_W", -2.5)
+
+
+@configclass
+class RspScratchV2EnvCfg_PLAY(RspScratchV2EnvCfg):
+    def __post_init__(self):
+        super().__post_init__()
+        self.scene.num_envs = 32
+        self.observations.policy.enable_corruption = False
+        self.events.push_robot = None
+        self.events.actuator_gains = None
+
+
 # ---- stairs and rough ground (docs/design/scratch-plan.md section 6) ---------------------------
 #
 # Rsp-ScratchMixed-v1 is Rsp-Mixed-v5's world (terrain mix, commands by terrain kind, front height
@@ -415,6 +492,108 @@ class RspScratchMixedV1EnvCfg(RspMixedV5EnvCfg):
 
 @configclass
 class RspScratchMixedV1EnvCfg_PLAY(RspScratchMixedV1EnvCfg):
+    def __post_init__(self):
+        super().__post_init__()
+        self.scene.num_envs = 32
+        self.observations.policy.enable_corruption = False
+        self.events.push_robot = None
+        self.events.actuator_gains = None
+
+
+# ---- ordinary stairs (docs/design/scratch-plan.md section 9, user 11/21) -------------------------
+#
+# Rsp-ScratchHouse-v1: Rsp-ScratchMixed-v1 with building stairs in place of the 56 mm stair set.
+# The user's target is riser 150-180 mm and tread 260-300 mm; flat and rough ground stay in the
+# same policy. The servo conditions are v2's (measured speed, delay, commanded joints): the
+# script passes them (rl/scripts/scratch_house.sh), because walk_v3 reads some at import.
+#
+# Terrain (house_terrain): 4 m tiles, the robot starts in the middle and is commanded forward
+# with a heading hold to +x ("free" columns of the mixed command).
+#   up_26 / up_28 / up_30      a pit of stairs (Isaac Lab inverted pyramid): climb out, 5 steps
+#   down_26 / down_28 / down_30  a pyramid: walk down, 5 steps
+#   boxes, noise, slope_up, slope_down, flat   as in the mixed task
+# The riser rises over the 10 rows from RSP_HOUSE_RISER[0] to [1] (default 0.02 to 0.18 m), so
+# rows 9-10 are the target and the first rows are what the start policy can already walk.
+# promote_fraction 0.47 (RSP_PROMOTE): 1.88 m from the start = past the last step (0.5 m of
+# platform + 5 treads); the stair set's 0.72 would be outside the tile.
+#
+# Not known (11/21): whether this robot can climb 150-180 mm at all. The body stands 68 mm above
+# the feet and the best stair policy so far passes 86 mm in 27 % of runs. The legs can put the
+# feet 175 mm below base_link and 200 mm above it, so it is not ruled out by reach; torque and
+# the body touching the step edge are the open questions. The curriculum level reached is the answer.
+def house_terrain():
+    import os
+
+    import isaaclab.terrains as terrain_gen
+    from isaaclab.terrains.terrain_generator_cfg import TerrainGeneratorCfg
+    lo, hi = (float(v) for v in (os.environ.get("RSP_HOUSE_RISER") or "0.02,0.18").split(","))
+    treads = [float(v) for v in (os.environ.get("RSP_HOUSE_TREAD") or "0.26,0.28,0.30").split(",")]
+    p_up, p_down, p_rough, p_slope, p_flat = (
+        float(v) for v in (os.environ.get("RSP_HOUSE_MIX") or "0.30,0.20,0.15,0.10,0.25").split(","))
+    rough_h, slope = _f("RSP_ROUGH_H", 0.03), _f("RSP_SLOPE", 0.21)
+    subs = {}
+    for t in treads:
+        n = f"{int(round(t * 100))}"
+        kw = dict(step_height_range=(lo, hi), step_width=t, platform_width=1.0, border_width=0.25, holes=False)
+        subs[f"up_{n}"] = terrain_gen.MeshInvertedPyramidStairsTerrainCfg(proportion=p_up / len(treads), **kw)
+        subs[f"down_{n}"] = terrain_gen.MeshPyramidStairsTerrainCfg(proportion=p_down / len(treads), **kw)
+    flights = _f("RSP_HOUSE_FLIGHT", 0.0)     # share of the stair columns that are varied straight flights
+    if flights > 0:                           # (flight_terrain.py, scratch-plan.md 9.7); 1 = no pyramids
+        from .flight_terrain import FlightStairsCfg
+        for n in list(subs):
+            subs[n].proportion *= 1.0 - flights
+        subs["flight_up"] = FlightStairsCfg(proportion=p_up * flights, riser_range=(lo, hi), start="bottom")
+        subs["flight_down"] = FlightStairsCfg(proportion=p_down * flights, riser_range=(lo, hi), start="top")
+        subs = {n: c for n, c in subs.items() if c.proportion > 0}
+    subs["boxes"] = terrain_gen.MeshRandomGridTerrainCfg(
+        proportion=0.6 * p_rough, grid_width=0.15, grid_height_range=(0.005, rough_h), platform_width=0.6)
+    subs["noise"] = terrain_gen.HfRandomUniformTerrainCfg(
+        proportion=0.4 * p_rough, noise_range=(0.0, 0.02), noise_step=0.005, downsampled_scale=0.1, border_width=0.25)
+    subs["slope_down"] = terrain_gen.HfPyramidSlopedTerrainCfg(
+        proportion=0.5 * p_slope, slope_range=(0.0, slope), platform_width=0.6, border_width=0.25)
+    subs["slope_up"] = terrain_gen.HfPyramidSlopedTerrainCfg(
+        proportion=0.5 * p_slope, slope_range=(0.0, slope), platform_width=0.6, border_width=0.25, inverted=True)
+    subs["flat"] = terrain_gen.MeshPlaneTerrainCfg(proportion=p_flat)
+    if flights > 0:                           # a flight with its far side needs 6 m, and the box terrain needs a square tile that is not a multiple of its 0.15 m grid
+        return TerrainGeneratorCfg(
+            size=(6.2, 6.2), border_width=20.0, num_rows=10, num_cols=20, horizontal_scale=0.05, vertical_scale=0.005,
+            slope_threshold=0.75, use_cache=False, curriculum=True, sub_terrains=subs)
+    return TerrainGeneratorCfg(
+        size=(4.0, 4.0), border_width=20.0, num_rows=10, num_cols=20, horizontal_scale=0.05, vertical_scale=0.005,
+        slope_threshold=0.75, use_cache=False, curriculum=True, sub_terrains=subs)
+
+
+@configclass
+class RspScratchHouseV1EnvCfg(RspScratchMixedV1EnvCfg):
+    def __post_init__(self):
+        super().__post_init__()
+        self.scene.terrain.terrain_generator = house_terrain()
+        self.curriculum.terrain_levels.params["promote_fraction"] = _f("RSP_PROMOTE", 0.47)
+        # the body has to pitch about 30 deg on these stairs; the mixed task's -1 would pay for not climbing
+        self.rewards.flat_orientation.weight = _f("RSP_FLAT_W", -0.25)
+        # reward rounds of 11/22 (scratch-plan.md 9.4); every one is off unless its variable is set
+        if _f("RSP_CLIMB_W", 0.0) > 0:
+            self.rewards.climb = RewTerm(func=climb_gain, weight=_f("RSP_CLIMB_W", 0.0), params={
+                "feet_cfg": SceneEntityCfg("robot", body_names=FEET)})
+        if os.environ.get("RSP_OFFFEET_W"):      # legs touching the terrain: a tibia on a step edge is part of climbing
+            self.rewards.off_feet_support.weight = _f("RSP_OFFFEET_W", -5.0)
+        if os.environ.get("RSP_TILT_W"):
+            self.rewards.over_tilt = RewTerm(func=over_tilt, weight=_f("RSP_TILT_W", 0.0), params={
+                "limit": _f("RSP_TILT_LIMIT", 0.70)})
+        if os.environ.get("RSP_FALL_W"):
+            # Tipping over had no price of its own: 27 % of f6's training episodes ended by it, and the only
+            # loss was the reward of the rest of the episode (11/22). The weight is multiplied by the step
+            # (0.055 s): -200 is -11 at the fall, about what 4 s of walking earns.
+            self.rewards.fall = RewTerm(func=mdp.is_terminated_term, weight=_f("RSP_FALL_W", 0.0),
+                                        params={"term_keys": "base_tilted"})
+        if os.environ.get("RSP_TORQUE_W"):       # -0.04 in RewardsCfg
+            self.rewards.torque.weight = _f("RSP_TORQUE_W", -0.04)
+        if os.environ.get("RSP_HOUSE_VX"):       # forward command on stairs, rough ground and slopes
+            self.commands.base_velocity.ranges.lin_vel_x = _range("RSP_HOUSE_VX", "0.08,0.22")
+
+
+@configclass
+class RspScratchHouseV1EnvCfg_PLAY(RspScratchHouseV1EnvCfg):
     def __post_init__(self):
         super().__post_init__()
         self.scene.num_envs = 32

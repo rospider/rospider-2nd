@@ -1,0 +1,116 @@
+"""Arm forward and inverse kinematics from the URDF (numpy only).
+
+The arm is joint1 (turns about the vertical), joint2..joint4 (bend in one vertical plane) and
+joint5 (rolls the gripper). With five joints the tip cannot take every orientation, so the
+inverse kinematics controls the tip position and the tool's pitch: how far the tool axis
+(link5's z axis, toward the tip) points below the horizontal. joint5 is given, not solved.
+
+Frames: everything is in `base_link`. Tip = `end_effector_link`.
+"""
+from __future__ import annotations
+
+import math
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import numpy as np
+
+ARM_JOINTS = ("joint1", "joint2", "joint3", "joint4", "joint5")
+
+
+def _rpy(r: float, p: float, y: float) -> np.ndarray:
+    cr, sr, cp, sp, cy, sy = math.cos(r), math.sin(r), math.cos(p), math.sin(p), math.cos(y), math.sin(y)
+    return np.array([[cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
+                     [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
+                     [-sp, cp * sr, cp * cr]])
+
+
+def _axis_rot(a: np.ndarray, q: float) -> np.ndarray:
+    k = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]])
+    return np.eye(3) + math.sin(q) * k + (1 - math.cos(q)) * k @ k
+
+
+class Arm:
+    """The chain base_link -> end_effector_link read from a URDF.
+
+    length_scale multiplies every link offset after joint1's origin: a model of an arm whose
+    links are longer or shorter than the URDF says (final-plan.md 8: the vendor's IK constants
+    and the URDF differ by about 20 %, the real lengths are not measured yet).
+    """
+
+    def __init__(self, urdf: str | Path, tip: str = "end_effector_link", length_scale: float = 1.0):
+        root = ET.parse(str(urdf)).getroot()
+        by_child = {j.find("child").get("link"): j for j in root.findall("joint")}
+        chain, link = [], tip
+        while link != "base_link":
+            j = by_child[link]
+            chain.append(j)
+            link = j.find("parent").get("link")
+        self.steps = []  # (R origin, p origin, axis or None)
+        self.lower, self.upper = [], []
+        names = []
+        for j in reversed(chain):
+            o = j.find("origin")
+            xyz = np.array([float(v) for v in o.get("xyz").split()])
+            R = _rpy(*[float(v) for v in o.get("rpy").split()])
+            axis = None
+            if j.get("type") == "revolute":
+                a = np.array([float(v) for v in j.find("axis").get("xyz").split()])
+                axis = a / np.linalg.norm(a)
+                names.append(j.get("name"))
+                lim = j.find("limit")
+                self.lower.append(float(lim.get("lower")))
+                self.upper.append(float(lim.get("upper")))
+            if len(names) > 1 or (names and axis is None):  # every offset after joint1's own origin
+                xyz = xyz * length_scale
+            self.steps.append((R, xyz, axis))
+        if tuple(names) != ARM_JOINTS:
+            raise ValueError(f"expected the joints {ARM_JOINTS} between base_link and {tip}, found {names}")
+        self.lower, self.upper = np.array(self.lower), np.array(self.upper)
+
+    def fk(self, q) -> tuple[np.ndarray, np.ndarray]:
+        """q: the five joint angles [rad]. Returns the tip position [m] and its rotation."""
+        R, p, i = np.eye(3), np.zeros(3), 0
+        for Ro, po, axis in self.steps:
+            p = p + R @ po
+            R = R @ Ro
+            if axis is not None:
+                R = R @ _axis_rot(axis, float(q[i]))
+                i += 1
+        return p, R
+
+    def pose(self, q) -> np.ndarray:
+        """[x, y, z, pitch]: tip position and how far the tool axis points below the horizontal [rad]."""
+        p, R = self.fk(q)
+        return np.array([p[0], p[1], p[2], math.asin(max(-1.0, min(1.0, -R[2, 2])))])
+
+    def ik(self, pos, pitch: float, q0, roll: float = 0.0, iters: int = 60, tol: float = 2e-5):
+        """Joint angles that put the tip at `pos` with the tool `pitch` below the horizontal,
+        starting from q0 (use the previous solution along a path so the arm stays on one
+        branch). joint5 = roll. Returns (q, ok); ok is False when the point was not reached
+        within `tol` [m, rad] or a joint is at its limit."""
+        q = np.array(q0, dtype=float)
+        q[4] = roll
+        want = np.array([pos[0], pos[1], pos[2], pitch])
+        for _ in range(iters):
+            err = want - self.pose(q)
+            if np.abs(err).max() < tol:
+                break
+            J = np.zeros((4, 4))
+            for k in range(4):
+                d = q.copy()
+                d[k] += 1e-6
+                J[:, k] = (self.pose(d) - self.pose(q)) / 1e-6
+            # damped least squares: stays bounded next to the stretched-out arm
+            step = J.T @ np.linalg.solve(J @ J.T + 1e-6 * np.eye(4), err)
+            m = np.abs(step).max()
+            if m > 0.3:
+                step *= 0.3 / m
+            new = np.clip(q[:4] + step, self.lower[:4], self.upper[:4])
+            stalled = np.abs(new - q[:4]).max() < 1e-7   # out of reach or held by a limit
+            q[:4] = new
+            if stalled:
+                break
+        err = np.abs(want - self.pose(q))
+        at_limit = bool(np.any(q[:4] <= self.lower[:4] + 1e-9) or np.any(q[:4] >= self.upper[:4] - 1e-9))
+        return q, bool(err.max() < 10 * tol and not at_limit)

@@ -1,0 +1,28 @@
+# slam_toolbox on the levelled scan (/rsp/scan), over the package's own
+# mapper_params_online_async.yaml. Only what differs from that file is here.
+slam_toolbox:
+  ros__parameters:
+    odom_frame: odom
+    map_frame: map
+    base_frame: base_footprint
+    scan_topic: /rsp/scan
+    mode: mapping
+    use_sim_time: false
+    resolution: 0.05
+    max_laser_range: 12.0
+    minimum_time_interval: 0.2
+    transform_publish_period: 0.05
+    transform_timeout: 0.5
+    tf_buffer_duration: 30.0
+    # the robot walks at 0.1-0.2 m/s: a new scan every 0.1 m or 0.1 rad
+    minimum_travel_distance: 0.1
+    minimum_travel_heading: 0.1
+    # Loop closing, stricter than the defaults (search 3.0 m, responses 0.35 / 0.45, chain 10).
+    # 11/18: in the simulated room, whose two halves look alike, the defaults closed loops between
+    # the halves and moved the pose by 1-2 m even with perfect odometry; with loop closing off the
+    # same run was 8 mm off. Leg odometry drifts about 8 % of the path, so a true loop is found
+    # well inside 1.5 m in rooms of this size.
+    loop_search_maximum_distance: 1.5
+    loop_match_minimum_response_coarse: 0.5
+    loop_match_minimum_response_fine: 0.65
+    loop_match_minimum_chain_size: 15

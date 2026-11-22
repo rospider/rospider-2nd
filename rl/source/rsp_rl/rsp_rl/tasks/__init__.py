@@ -52,10 +52,14 @@ for _id, _env, _agent in (
     # from scratch, no gait prior (walk_scratch.py)
     ("Rsp-Scratch-v1", "walk_scratch:RspScratchV1EnvCfg", "RspScratchV1PPORunnerCfg"),
     ("Rsp-Scratch-v1-Play", "walk_scratch:RspScratchV1EnvCfg_PLAY", "RspScratchV1PPORunnerCfg"),
+    ("Rsp-Scratch-v2", "walk_scratch:RspScratchV2EnvCfg", "RspScratchV2PPORunnerCfg"),
+    ("Rsp-Scratch-v2-Play", "walk_scratch:RspScratchV2EnvCfg_PLAY", "RspScratchV2PPORunnerCfg"),
     ("Rsp-ScratchFlatV-v1", "walk_scratch:RspScratchFlatVEnvCfg", "RspScratchV1PPORunnerCfg"),
     ("Rsp-ScratchFlatV-v1-Play", "walk_scratch:RspScratchFlatVEnvCfg_PLAY", "RspScratchV1PPORunnerCfg"),
     ("Rsp-ScratchMixed-v1", "walk_scratch:RspScratchMixedV1EnvCfg", "RspScratchMixedV1PPORunnerCfg"),
     ("Rsp-ScratchMixed-v1-Play", "walk_scratch:RspScratchMixedV1EnvCfg_PLAY", "RspScratchMixedV1PPORunnerCfg"),
+    ("Rsp-ScratchHouse-v1", "walk_scratch:RspScratchHouseV1EnvCfg", "RspScratchHouseV1PPORunnerCfg"),
+    ("Rsp-ScratchHouse-v1-Play", "walk_scratch:RspScratchHouseV1EnvCfg_PLAY", "RspScratchHouseV1PPORunnerCfg"),
 ):
     gym.register(
         id=_id,
