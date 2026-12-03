@@ -74,3 +74,15 @@ def test_invalid_ranges_ignored():
     out = level_scan(r, A0, INC, 0.0, 0.0, MOUNT_R, MOUNT_T, H)
     assert out.n_in == N - 20
     assert not np.isfinite(out.ranges[:20]).any()
+
+
+def test_yaw_deskew_turns_beams_to_the_reference_heading():
+    # a wall point straight ahead at 2 m, seen by a beam taken when the body was 0.1 rad further left
+    # than at the reference time: in the reference heading the point is 0.1 rad to the left
+    n = 360
+    inc = 2 * math.pi / n
+    r = np.full(n, np.inf)
+    r[0] = 2.0
+    out = level_scan(r, 0.0, inc, 0.0, 0.0, np.eye(3), np.zeros(3), 0.1, yaw=np.full(n, 0.1))
+    k = int(np.argmin(out.ranges))
+    assert abs(k * inc - 0.1) < inc and abs(out.ranges[k] - 2.0) < 1e-6

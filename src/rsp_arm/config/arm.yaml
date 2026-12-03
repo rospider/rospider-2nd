@@ -1,0 +1,37 @@
+# rsp_arm nodes on the real robot (launch/arm.launch.py). docs/design/board-plan.md 4-5.
+
+/**/arm:
+  ros__parameters:
+    rate: 20.0
+    max_speed: 0.4             # rad/s of the farthest joint; the arm swings the camera and the tool
+    # named poses, joint1..joint5 [rad] (pulse = 500 + angle / 0.004189, direction +1 not checked)
+    poses:
+      walk: [0.0, 1.2985, -1.3404, -1.4661, 0.0]       # hardware.yaml arm_walk_pulses (500 810 180 150 500)
+      view_ahead: [0.0, 1.21, -1.785, -1.759, 0.0]     # sees a seam 0.36 m ahead, 0.05 m below base_link from 0.364 m
+                                                       # (weld.view_pose within the servo limits; joint4 at ID 22's 80)
+
+/**/seam:
+  ros__parameters:
+    # the end effector is not chosen: tip offset in link5 [m]; examples
+    #   [0, 0, 0]               end_effector_link itself
+    #   [0, 0, 0.046]           a 46 mm rod (final-plan 8.2)
+    #   [0.014, 0, 0.1271]      the laser tool v0, spot 50 mm past the exit (final-plan 8.5)
+    tool: [0.0, 0.0, 0.0]
+    work_height: .nan          # seam z in base_link if known (picks the right inside corner); .nan = not used
+    height_tol: 0.025
+    expected: [0.36, 0.0, -0.05]   # roughly where the work is (base_link); [0.0] = anywhere
+    expected_radius: 0.10
+    stride: 2
+    z_max: 1.0
+    standoff: 0.003
+    speed: 0.010
+    rate: 20.0
+
+/**/arm_servo_bridge:
+  ros__parameters:
+    armed: false               # true sends /servo_controller; a robot test step, needs the user's go-ahead
+    rate_hz: 20.0
+    limit_factor: 0.95
+    max_pulse_step: 0
+    duration: 0.0
+    start_s: 2.0

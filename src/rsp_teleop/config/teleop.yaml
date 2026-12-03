@@ -1,0 +1,19 @@
+# rsp_teleop joy_teleop. Indices follow the vendor gamepad layout (rsp_teleop/core.py); speeds at
+# full stick are the policy's range (rsp_nav cmd_gate limits).
+/**/joy_teleop:
+  ros__parameters:
+    joy: /ros_robot_controller/joy
+    rate: 20.0
+    ax_vx: 1          # left stick up/down: forward / backward
+    ax_vy: 0          # left stick left/right: step sideways
+    ax_wz: 2          # right stick left/right: turn
+    deadman: 6        # L1 held = walk
+    fast: 7           # R1 held = full speed, else `slow` of it
+    stop: 10          # select: stop (latched)
+    resume: 11        # start: release the stop
+    dead_zone: 0.10
+    vx_fwd: 0.18
+    vx_back: 0.10
+    vy: 0.08
+    wz: 0.5
+    slow: 0.5

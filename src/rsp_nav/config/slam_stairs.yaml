@@ -1,0 +1,8 @@
+# Added on top of rsp_bringup slam_room.yaml for the room with stairs (launch argument
+# slam_extra:=slam_stairs.yaml). Why (11/23, run s1): on the two steps the leg odometry read 22 %
+# short (0.4-0.6 m after the climb), outside the scan matcher's default window of +-0.25 m; the
+# first scans on the landing were matched 0.65 m and 20 deg off and stayed there.
+slam_toolbox:
+  ros__parameters:
+    correlation_search_space_dimension: 1.4      # +-0.7 m (default 0.5)
+    correlation_search_space_smear_deviation: 0.1

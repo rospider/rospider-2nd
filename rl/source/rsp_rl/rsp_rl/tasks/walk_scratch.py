@@ -90,7 +90,8 @@ from isaaclab_tasks.manager_based.locomotion.velocity.config.spot.mdp import rew
 from . import mdp_v1
 from .walk_asset import BASE_ABOVE_FEET
 from .walk_v2 import BASE, FEET, RspFlatV2EnvCfg, TripodGaitReward
-from .walk_v3 import TRIPOD_PHASE, ResidualTripodActionCfg, _apply_front_scan, _f, gait_phase_obs
+from .walk_v3 import (TRIPOD_PHASE, ResidualTripodActionCfg, _apply_body_clearance, _apply_front_scan, _f,
+                      gait_phase_obs)
 from .walk_v5 import RspMixedV5EnvCfg, avg_velocity_tracking, avg_yaw_tracking, joint_torque_sq
 
 LEGS = ("LF", "LM", "LR", "RF", "RM", "RR")
@@ -586,6 +587,7 @@ class RspScratchHouseV1EnvCfg(RspScratchMixedV1EnvCfg):
             # (0.055 s): -200 is -11 at the fall, about what 4 s of walking earns.
             self.rewards.fall = RewTerm(func=mdp.is_terminated_term, weight=_f("RSP_FALL_W", 0.0),
                                         params={"term_keys": "base_tilted"})
+        _apply_body_clearance(self)              # RSP_CLEAR_W / RSP_CLEAR_MIN (walk_v3.py)
         if os.environ.get("RSP_TORQUE_W"):       # -0.04 in RewardsCfg
             self.rewards.torque.weight = _f("RSP_TORQUE_W", -0.04)
         if os.environ.get("RSP_HOUSE_VX"):       # forward command on stairs, rough ground and slopes

@@ -1,0 +1,165 @@
+{
+ "frame": "gripper_link, mm",
+ "r_joint_rad": {
+  "off (vendor default, 500 pulses)": 0.0,
+  "on": 0.05,
+  "never_above (tip 0.7 mm past ON)": 0.059,
+  "never_below": -0.55
+ },
+ "r_joint_pulses (direction +1, 500 = 0 rad, 1000 = 240 deg)": {
+  "off": 500,
+  "on": 512,
+  "max": 514,
+  "min": 369
+ },
+ "removed_links": [
+  "l_link",
+  "r_in_link",
+  "l_in_link",
+  "r_out_link",
+  "l_out_link"
+ ],
+ "v3_holder": {
+  "file": "v3_holder.stl",
+  "volume_cm3": 14.17,
+  "size_mm": [
+   110.0,
+   45.1,
+   41.3
+  ],
+  "bodies": 1
+ },
+ "v3_lever": {
+  "file": "v3_lever.stl",
+  "volume_cm3": 12.27,
+  "size_mm": [
+   43.8,
+   92.3,
+   51.9
+  ],
+  "bodies": 1
+ },
+ "v3_assembly": {
+  "file": "v3_assembly.stl",
+  "volume_cm3": 26.43,
+  "size_mm": [
+   50.0,
+   69.1,
+   110.0
+  ],
+  "bodies": 2
+ },
+ "smallest_gap_mm over the allowed range (crank angle there; negative = overlap)": {
+  "lever_to_palm": [
+   0.89,
+   -0.52
+  ],
+  "lever_to_holder": [
+   2.59,
+   -0.55
+  ],
+  "lever_arm_to_pointer (the screw is not modelled)": [
+   4.69,
+   -0.55
+  ],
+  "crank_to_holder": [
+   4.77,
+   -0.55
+  ],
+  "crank_to_pointer_and_clip": [
+   6.86,
+   -0.55
+  ]
+ },
+ "holder_to_palm_mm (saddle fit 0.3 on purpose)": 0.27,
+ "usb_room_behind_the_tail_mm": 9.8,
+ "screw": {
+  "tip_past_button_top_mm": {
+   "-0.550": -40.47,
+   "0.000": -3.14,
+   "0.050": 0.8,
+   "0.059": 1.51
+  },
+  "travel_per_pulse_mm": 0.34,
+  "radius_from_crank_axis_mm": 81.9,
+  "note": "rigid: past the button's own travel the servo pushes with up to the stall force"
+ },
+ "strength_if_the_servo_stalls (14 N at the screw)": {
+  "bar_MPa (8 x 6.5 at the waypoints, 80 mm, as one straight beam: an upper bound)": 16.6,
+  "note": "keep the command inside the range above; a soft cap on the screw's tip (rubber, heat-shrink) adds a little give"
+ },
+ "mass_g": {
+  "removed_links_urdf": 11.8,
+  "holder_solid_pla": 17.6,
+  "lever_solid_pla": 15.2,
+  "pointer_assumed": 30.0
+ },
+ "tool": {
+  "laser_axis": "the tool axis (x = 0, y = 0 in gripper_link)",
+  "exit_z_gripper_link_mm": 156.0,
+  "exit_z_link5_mm": 159.5
+ },
+ "camera": {
+  "picture_hidden_pct": {
+   "v3_on": 7.2,
+   "gripper_as_is": 2.4
+  },
+  "hidden_rows": {
+   "v3_on": [
+    297,
+    399
+   ],
+   "gripper_as_is": [
+    346,
+    399
+   ]
+  },
+  "spot_by_distance_ahead_of_the_exit_mm": {
+   "10": {
+    "pixel": [
+     312.1,
+     307.9
+    ],
+    "in_picture": true,
+    "seen": false
+   },
+   "20": {
+    "pixel": [
+     312.5,
+     301.5
+    ],
+    "in_picture": true,
+    "seen": false
+   },
+   "30": {
+    "pixel": [
+     312.9,
+     295.8
+    ],
+    "in_picture": true,
+    "seen": true
+   },
+   "50": {
+    "pixel": [
+     313.6,
+     286.2
+    ],
+    "in_picture": true,
+    "seen": true
+   },
+   "80": {
+    "pixel": [
+     314.3,
+     274.8
+    ],
+    "in_picture": true,
+    "seen": true
+   }
+  },
+  "seam_line_+-60mm_across_the_spot_seen_pct": {
+   "40": 100.0,
+   "50": 100.0,
+   "60": 100.0
+  }
+ }
+}

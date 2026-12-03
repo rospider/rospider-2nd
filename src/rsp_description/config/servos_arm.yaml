@@ -1,0 +1,26 @@
+# Bus servos of the arm: joint angle [rad] <-> servo pulse, the same form as servos.yaml (legs),
+# read by the arm's instance of rsp_policy_runner servo_bridge (rsp_arm launch/arm.launch.py).
+#
+#   pulse = center + offset + direction * angle / (range_deg / ticks, in rad)
+#
+# id: vendor servo_controller.yaml (joint1..5 = 19..23, the gripper r_joint = 24, not used here:
+#     the end effector is not chosen yet).
+# direction +1 for all: hardware.yaml (donghee servo_map, from the vendor joystick_control.py
+#     arm poses; the URDF arm_walk pose built with +1 looks right). NOT CHECKED on the robot.
+# limits: the angle limits stored in the servos, read on the robot 2026-11-17
+#     (docs/experiments/2026-11-17-robot-readonly-measurement.md: ID 19 20-980, 21 50-950,
+#     22 80-980, 23 50-950; ID 20 not listed = 0-1000). The firmware stops the servo there, so
+#     the planners (seam_node) must not plan past them: the simulator's view pose had joint4 at
+#     -2.09 rad = pulse 1, which ID 22 cannot reach.
+# velocity: not measured for the arm servos (HTS-20H, HX-35H, HX-12H); the bridge's step limit only.
+#     arm_node moves at its own max_speed (0.4 rad/s), far below this.
+ticks: 1000
+center: 500
+range_deg: 240.0
+velocity: 3.0
+joints:
+  joint1: {id: 19, direction: 1, offset: 0, limits: [20, 980]}
+  joint2: {id: 20, direction: 1, offset: 0, limits: [0, 1000]}
+  joint3: {id: 21, direction: 1, offset: 0, limits: [50, 950]}
+  joint4: {id: 22, direction: 1, offset: 0, limits: [80, 980]}
+  joint5: {id: 23, direction: 1, offset: 0, limits: [50, 950]}

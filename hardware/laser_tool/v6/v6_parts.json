@@ -1,0 +1,169 @@
+{
+ "frame": "gripper_link, mm (+x = world down)",
+ "shaft_mm": [
+  20.0,
+  -13.0,
+  34.0
+ ],
+ "r_joint_rad": {
+  "off (vendor default)": 0.0,
+  "on": 0.19,
+  "never_above": 0.214,
+  "never_below": -0.55
+ },
+ "r_joint_pulses (500 = 0 rad; the turning sense is set when the crank is re-fitted)": {
+  "off": 500,
+  "on": 545,
+  "max": 551,
+  "min": 369
+ },
+ "screw_tip_past_button_top_mm": {
+  "-0.550": -17.67,
+  "0.000": -3.61,
+  "0.190": 0.8,
+  "0.214": 1.32
+ },
+ "push_from_straight_up_deg": 32.1,
+ "travel_per_pulse_mm": 0.12,
+ "v6_carrier": {
+  "file": "v6_carrier.stl",
+  "volume_cm3": 27.56,
+  "size_mm": [
+   50.6,
+   53.0,
+   100.5
+  ],
+  "bodies": 1
+ },
+ "v6_sleeve": {
+  "file": "v6_sleeve.stl",
+  "volume_cm3": 1.61,
+  "size_mm": [
+   16.8,
+   13.5,
+   16.0
+  ],
+  "bodies": 1
+ },
+ "v6_assembly": {
+  "file": "v6_assembly.stl",
+  "volume_cm3": 29.17,
+  "size_mm": [
+   50.6,
+   53.0,
+   100.5
+  ],
+  "bodies": 2
+ },
+ "1_overlap_mm3_over_the_range_with_the_real_crank (0 = clear)": {
+  "crank_vs_pointer": 0.0,
+  "crank_vs_carrier": 0.0,
+  "crank_vs_servo": 0.0,
+  "sleeve_vs_pointer": 0.0,
+  "sleeve_vs_carrier": 0.0,
+  "sleeve_vs_servo": 0.0
+ },
+ "1_hub_top_x (pointer bottom 6.5)": 7.5,
+ "assembly": {
+  "1_wrist_screws: driver from the front through the bores": 0.0,
+  "2_servo_slides_in_from_the_front (-z), no crank yet": 0.0,
+  "2_stop_screw: driver from -y outside": 0.0,
+  "3_crank_pushed_onto_the_horn (along -y)": 0.0,
+  "3_horn_screw: driver from +y to the crank": 0.0,
+  "4_sleeve_slides_onto_the_bar_end (crank at Q_LO)": 0.0,
+  "4_sleeve_bolt: driver from +y at Q_LO": 0.0,
+  "4_sleeve_nut on the servo side: room between the bar and the case face (mm)": 5.5,
+  "5_pointer_slides_in_from_+y at OFF": 0.0,
+  "5_lock_screws: driver from above": 0.0,
+  "5_lock_nuts: from below into the hex pockets": 0.0,
+  "6_adjusting_screw: 1.5 mm hex key from below at ON": 0.0,
+  "6_jam_nut (M3, 5.5 AF) below the boss: room at ON and OFF": 0.0,
+  "6_sleeve_vs_its_own_crank_bar (should be 0: slot clearance)": 0.0
+ },
+ "wrist_roll_joint5_rad_within_1mm_or_touching (URDF range +-2.09)": {
+  "link4": null,
+  "camera_connect_link": null,
+  "depth_cam_link": [
+   -2.09,
+   -0.49
+  ]
+ },
+ "mass_g": {
+  "carrier (solid PLA)": 34.2,
+  "sleeve (solid PLA)": 2.0,
+  "servo": 36.3,
+  "crank": 2.1,
+  "pointer": 30.0,
+  "screws, nuts": 5.0,
+  "total": 109.6
+ },
+ "com_mm": [
+  11.4,
+  -14.4,
+  36.5
+ ],
+ "worst_gravity_torque_Nm (HX-12H 1.18)": {
+  "joint3": 0.183,
+  "joint4": 0.097,
+  "joint5": 0.02
+ },
+ "holes": [
+  {
+   "hole": "wrist x4",
+   "where": "base plate (+-3, +-3)",
+   "size": "dia 2.6 x 4",
+   "fastener": "PLACEHOLDER: the palm's own screws (measure)"
+  },
+  {
+   "hole": "lock x2",
+   "where": "rear and middle ring, across the +y mouth",
+   "size": "3.4 clearance through the top arm; M3 hex pocket 2.7 deep in the bottom arm",
+   "fastener": "M3 x 20 from above + M3 nut from below"
+  },
+  {
+   "hole": "set screw",
+   "where": "middle ring top",
+   "size": "tap 2.8",
+   "fastener": "M3 x 8 set screw"
+  },
+  {
+   "hole": "servo stop",
+   "where": "outer wall boss, just ahead of the servo",
+   "size": "tap 2.8",
+   "fastener": "M3 x 10 from outside (-y)"
+  },
+  {
+   "hole": "sleeve bolt",
+   "where": "through the crank bar's own hole (30 mm from the shaft)",
+   "size": "2.8 clearance both walls",
+   "fastener": "M2.5 x 10 + M2.5 nut on the servo side (room 5.5 mm)"
+  },
+  {
+   "hole": "adjusting",
+   "where": "sleeve boss under the button",
+   "size": "tap 2.8 x 17",
+   "fastener": "M3 x 25 headless set screw + M3 jam nut below the boss"
+  },
+  {
+   "hole": "cable windows",
+   "where": "cradle outer wall and rear wall",
+   "size": "about 21 x 25 mm",
+   "fastener": "-"
+  }
+ ],
+ "cable": {
+  "exits": "front end of the cradle (open), windows in the outer and rear walls, the horn side (open)",
+  "route": "along the base plate to the wrist, then to the joint5 servo (ID 23) on link4 with a slack loop for the roll range",
+  "unknown": "the connector's place on the HX-12H and the old cable's length"
+ },
+ "camera": {
+  "picture_hidden_pct": 1.8,
+  "spot_seen": {
+   "20": false,
+   "30": false,
+   "50": true,
+   "80": true
+  },
+  "seam_+-60mm_seen_pct_at_50": 100.0
+ }
+}

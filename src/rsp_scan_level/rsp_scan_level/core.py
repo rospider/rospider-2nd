@@ -25,7 +25,13 @@ Limits, stated so nobody assumes more:
     robot's own floor.
   - The body height is a parameter or comes from the leg odometry; an error of 10 mm moves the
     floor test by 10 mm, so floor_clear must stay well above it.
-  - The yaw motion within one turn of the lidar is not corrected here.
+  - Yaw within one turn of the lidar: with `yaw` (per beam, the body's heading at that beam's time
+    minus its heading at the reference time) every beam is turned to the heading at the reference
+    time. Why (11/23): slam_toolbox takes a scan as one instant, and at 0.5 rad/s the body turns
+    2.9 deg within one turn of the lidar (0.1 s). The measured benefit is in
+    docs/design/nav-plan.md 5.2. (A heading error of RMS 5 deg seen on 11/23 was first blamed on
+    this skew; its cause was the simulator running slower than the wall clock.)
+    The distance walked within one turn (15 mm at 0.15 m/s) is not corrected.
 """
 from __future__ import annotations
 
@@ -54,8 +60,9 @@ class Levelled:
 
 def level_scan(ranges, angle_min: float, angle_inc: float, roll, pitch, mount_R: np.ndarray, mount_t: np.ndarray,
                body_height: float, floor_clear: float = 0.04, ceiling: float | None = None,
-               range_min: float = 0.02, range_max: float = 12.0) -> Levelled:
+               range_min: float = 0.02, range_max: float = 12.0, yaw=None) -> Levelled:
     """roll, pitch: body attitude per beam (array as long as ranges) or one value for all [rad].
+    yaw: per beam, heading at the beam's time minus heading at the reference time [rad], or None.
 
     mount_R, mount_t: lidar frame -> body frame. body_height: body origin above the floor [m].
     """
@@ -81,6 +88,8 @@ def level_scan(ranges, angle_min: float, angle_inc: float, roll, pitch, mount_R:
     keep = ok & ~floor & ~high
     d = p[keep, :2] - o[keep, :2]
     dist, bearing = np.hypot(d[:, 0], d[:, 1]), np.arctan2(d[:, 1], d[:, 0])
+    if yaw is not None:
+        bearing = bearing + np.broadcast_to(np.asarray(yaw, dtype=float), (n,))[keep]
     out = np.full(n, np.inf)
     k = np.round((bearing - angle_min) / angle_inc).astype(int)
     if abs(abs(angle_inc) * n - 2 * math.pi) < 1.5 * abs(angle_inc):   # a full turn: bins wrap

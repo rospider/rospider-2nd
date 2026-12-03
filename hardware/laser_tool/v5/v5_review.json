@@ -1,0 +1,213 @@
+{
+ "crank_outline_area_mm2": 740.0,
+ "1_real_crank_overlap_mm3_by_angle": {
+  "-0.550": {
+   "pointer": 157.2,
+   "carrier": 0.0,
+   "servo": 0.0
+  },
+  "-0.500": {
+   "pointer": 155.7,
+   "carrier": 0.0,
+   "servo": 0.0
+  },
+  "-0.450": {
+   "pointer": 157.0,
+   "carrier": 0.0,
+   "servo": 0.0
+  },
+  "-0.400": {
+   "pointer": 159.7,
+   "carrier": 0.0,
+   "servo": 0.0
+  },
+  "-0.350": {
+   "pointer": 161.5,
+   "carrier": 0.0,
+   "servo": 0.0
+  },
+  "-0.300": {
+   "pointer": 161.5,
+   "carrier": 0.0,
+   "servo": 0.0
+  },
+  "-0.250": {
+   "pointer": 159.9,
+   "carrier": 0.0,
+   "servo": 0.0
+  },
+  "-0.200": {
+   "pointer": 157.1,
+   "carrier": 0.0,
+   "servo": 0.0
+  },
+  "-0.150": {
+   "pointer": 154.6,
+   "carrier": 0.0,
+   "servo": 0.0
+  },
+  "-0.100": {
+   "pointer": 153.0,
+   "carrier": 0.0,
+   "servo": 0.0
+  },
+  "-0.050": {
+   "pointer": 151.6,
+   "carrier": 0.0,
+   "servo": 0.0
+  },
+  "+0.000": {
+   "pointer": 149.3,
+   "carrier": 0.0,
+   "servo": 0.0
+  },
+  "+0.050": {
+   "pointer": 146.0,
+   "carrier": 0.0,
+   "servo": 0.0
+  },
+  "+0.100": {
+   "pointer": 141.9,
+   "carrier": 0.0,
+   "servo": 0.0
+  },
+  "+0.150": {
+   "pointer": 137.5,
+   "carrier": 0.0,
+   "servo": 0.0
+  },
+  "+0.200": {
+   "pointer": 134.1,
+   "carrier": 0.0,
+   "servo": 0.0
+  },
+  "+0.227": {
+   "pointer": 132.9,
+   "carrier": 0.0,
+   "servo": 0.0
+  }
+ },
+ "1_real_crank_worst": {
+  "pointer": [
+   "-0.350",
+   {
+    "pointer": 161.5,
+    "carrier": 0.0,
+    "servo": 0.0
+   }
+  ],
+  "carrier": [
+   "-0.550",
+   {
+    "pointer": 157.2,
+    "carrier": 0.0,
+    "servo": 0.0
+   }
+  ]
+ },
+ "1_gear_sector_reach_mm": 15.3,
+ "1_gear_top_x_at_ON (pointer bottom is +6.5)": 0.7,
+ "2_against_wrist_and_camera_over_joint5": {
+  "link4": {
+   "deepest_point_inside_carrier_or_servo_mm (negative = clear by that much)": -1.5,
+   "at_joint5_rad": 2.09
+  },
+  "link5": {
+   "deepest_point_inside_carrier_or_servo_mm (negative = clear by that much)": 0.1,
+   "at_joint5_rad": 2.09
+  },
+  "camera_connect_link": {
+   "deepest_point_inside_carrier_or_servo_mm (negative = clear by that much)": -6.2,
+   "at_joint5_rad": 2.09
+  },
+  "depth_cam_link": {
+   "deepest_point_inside_carrier_or_servo_mm (negative = clear by that much)": 7.3,
+   "at_joint5_rad": 2.09
+  }
+ },
+ "3_fits": {
+  "servo_in_cradle_floor_gap_mm": 0.0,
+  "servo_in_cradle_outer_wall_gap_mm": 0.0,
+  "servo_in_cradle_rear_wall_gap_mm": 11.49,
+  "sleeve_slot_per_side_mm (bar 3.0 x 10.0; mesh bar 2.8-3.1 x 9.6-10.1)": 0.15,
+  "pointer_in_bore_per_side_mm": 0.4,
+  "lock_screw_to_pointer_mm": 0.6
+ },
+ "4_holes": [
+  {
+   "hole": "wrist screws x4 (carrier base plate)",
+   "size": "dia 2.6 through 4 mm plate",
+   "screw": "unknown (palm's own screws)",
+   "position": "PLACEHOLDER (+-3, +-3) mm",
+   "access": "driver from the front through the ring bores and the front-lip gap: clear",
+   "issue": "the real pattern on link5 is not known; the plate must match it"
+  },
+  {
+   "hole": "lock screws x2 (rear, middle ring)",
+   "size": "clearance 3.4 in the top arm 2.4 mm, tap 2.8 in the bottom arm 4.6 mm",
+   "screw": "M3 x 20 from above",
+   "engagement_mm": 3.8,
+   "access": "driver from above: clear",
+   "issue": "removed at every charge: thread cut in plastic wears out -> M3 nut trap or heat-set insert"
+  },
+  {
+   "hole": "set screw (middle ring, top)",
+   "size": "tap 2.8 through the spine and ring, about 7 mm",
+   "screw": "M3 x 8 set screw",
+   "access": "from above: clear",
+   "issue": "pushes the pointer down onto the U; fine"
+  },
+  {
+   "hole": "adjusting screw (sleeve boss)",
+   "size": "tap 2.8 for 8 mm + clearance 3.4",
+   "screw": "M3 x 16 from below",
+   "access": "driver from below: clear (checked in v5)",
+   "issue": "with a head on the boss the tip stands 6 mm out, not 5.5: use a headless M3 x 16 set screw + a jam nut"
+  },
+  {
+   "hole": "grub screw (sleeve, onto the bar)",
+   "size": "tap 2.8 through a 2 mm wall",
+   "screw": "M3 x 6 set screw",
+   "access": "from the +y side: between the bar and the servo case face (5.5 mm): a hex key does not fit straight",
+   "issue": "2 mm of plastic thread; the hole faces the servo. Better: an M2/M2.5 screw through the bar's own hole at 30 mm"
+  },
+  {
+   "hole": "cable-tie slots x2 (cradle outer wall)",
+   "size": "8 x 3 mm",
+   "screw": "-",
+   "position": "z = shaft -8 / +8",
+   "access": "-",
+   "issue": "see 5: the ties would cross the horn"
+  }
+ ],
+ "5_cable_ties": {
+  "tie_z": [
+   26.1,
+   42.1
+  ],
+  "servo_z": [
+   15.5,
+   50.7
+  ],
+  "horn_and_gear_band_z": [
+   18.8,
+   49.4
+  ],
+  "ties_cross_the_horn_face": true,
+  "free_band_for_ties_z": [
+   [
+    15.5,
+    18.8
+   ],
+   [
+    49.4,
+    50.7
+   ]
+  ]
+ },
+ "5_servo_cable": {
+  "connector": "not modelled: HX-12H connector place unknown (measure). In v5 the servo's bottom face (+y) is covered by the outer wall, its rear end by the rear wall, its front end is open, its horn face looks at the pointer",
+  "path": "from the servo to the joint5 servo (ID 23) on link4: crosses the wrist roll; needs a slack loop for +-120 deg (or a smaller roll range for the laser tool)",
+  "old_cable": "the old gripper servo's cable came out of the palm next to the wrist; its length to the new place is not known"
+ }
+}

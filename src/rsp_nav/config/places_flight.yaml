@@ -1,0 +1,21 @@
+# Places in the room with a full flight of stairs (rsp_rl/tasks/room.py with RSP_ROOM_STAIRS=1
+# RSP_ROOM_STEPS=6 RSP_ROOM_RISER=0.16), ROOM coordinates [m, m, deg]. The room is 5 x 5.12 m. The
+# partition at x = 2.5 has its door at y = 0..1. First riser at y = 1.92, six risers of 0.16 m,
+# treads of 0.28 m; the landing (0.96 m up) is x = 2.55..5, y = 3.32..5.12.
+# "stairs:<heading deg>:<least distance m>:<speed m/s>[:<map of the next level>[:<exit place>]]" in `visit` is a
+# stairs segment walked without Nav2 (visit_places.py, nav-plan.md 5.5).
+/**:
+  ros__parameters:
+    places: ["home", "stairs_bottom", "landing", "stairs_top", "lower_right", "landing_far", "up_exit", "down_exit", "weld_station"]
+    home:           [0.8, 0.8, 0.0]
+    stairs_bottom:  [3.8, 1.3, 90.0]     # 0.62 m before the first riser, facing the stairs
+    landing:        [3.0, 4.4, 180.0]
+    stairs_top:     [3.8, 4.1, -90.0]    # 0.78 m from the edge, facing down
+    lower_right:    [4.3, 1.3, 180.0]
+    landing_far:    [4.4, 4.5, -90.0]
+    weld_station:   [4.4, 4.5, -90.0]    # where the robot stands to work on the seam (tools/run_weld_task.sh); the bench itself is only in rl/scripts/sim_weld.py
+    # where a stairs segment ends, given to AMCL as the first pose in the next level's map
+    # ("stairs:...:<map>:<exit place>"). Measured: run g4 ended the climb at 3.6, 4.1 and the descent at 3.5, 1.3.
+    up_exit:        [3.7, 4.1, 90.0]
+    down_exit:      [3.7, 1.3, -90.0]
+    visit: ["stairs_bottom", "stairs:90:1.6:0.15", "landing", "stairs_top", "stairs:-90:1.6:0.10", "home"]

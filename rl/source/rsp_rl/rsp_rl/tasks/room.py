@@ -13,6 +13,8 @@ the real lidar takes for one turn (every beam here is taken at the same instant)
 """
 from __future__ import annotations
 
+import os
+
 import numpy as np
 import trimesh
 from isaaclab.sensors import RayCasterCfg, patterns
@@ -33,6 +35,27 @@ BOXES = [(2.5, 1.5, 0.10, 3.0),      # a partition from the y = 0 wall, leaving 
 # Every leg of it stays 0.4 m or more from walls and boxes (the robot is about 0.4 m wide).
 LOOP = [(0.8, 0.8), (1.9, 0.9), (1.9, 3.4), (3.1, 3.5), (3.2, 2.0), (4.4, 2.0), (4.4, 0.55), (3.1, 0.55),
         (3.1, 3.5), (1.9, 3.4), (0.7, 3.4), (0.7, 2.0)]
+# RSP_ROOM_STAIRS=1: the same room with a raised landing reached by stairs (nav-plan.md N5).
+# RSP_ROOM_STEPS [2] risers of RSP_ROOM_RISER [0.15 m], treads of 0.28 m. The first riser stays at
+# y = 1.92 and the landing stays 1.8 m deep: with more than two risers the room grows in y.
+# Walls and the partition end 0.5 m above the landing so that the lidar sees them from the floor
+# and from the landing; the door moves to the y = 0 side; the landing fills the far part of the
+# right half. 11/24: 2 x 0.15 m was lower than any real flight; N5b uses 6 x 0.16 m (0.96 m).
+STAIRS = os.environ.get("RSP_ROOM_STAIRS", "") == "1"
+STEPS = int(os.environ.get("RSP_ROOM_STEPS", "2"))
+RISER, TREAD = float(os.environ.get("RSP_ROOM_RISER", "0.15")), 0.28
+FIRST_RISER_Y = 1.92
+LANDING_Y = FIRST_RISER_Y + (STEPS - 1) * TREAD     # 2.2 with two risers
+if STAIRS:
+    ROOM = (5.0, LANDING_Y + 1.8)
+    WALL_H = STEPS * RISER + 0.50                    # 0.80 with 2 x 0.15
+    # centre x, centre y, size x, size y, height
+    BOXES = [(2.5, (1.0 + ROOM[1]) / 2, 0.10, ROOM[1] - 1.0, WALL_H),      # partition, door at y = 0..1
+             (1.3, 2.8, 0.30, 0.30, 0.40),
+             (4.5, 0.6, 0.30, 0.30, 0.40)]
+    BOXES += [(3.775, FIRST_RISER_Y + (i + 0.5) * TREAD, 2.45, TREAD, (i + 1) * RISER)     # the steps, as wide as the landing
+              for i in range(STEPS - 1)]
+    BOXES += [(3.775, (LANDING_Y + ROOM[1]) / 2, 2.45, ROOM[1] - LANDING_Y, STEPS * RISER)]   # the landing
 LIDAR_POS = (0.1016, 0.0002, 0.0352)
 LIDAR_BEAMS = 450
 LIDAR_RANGE = 12.0
@@ -44,9 +67,9 @@ def room_meshes(difficulty: float, cfg: "RoomCfg"):
     ox, oy = (size[0] - ROOM[0]) / 2, (size[1] - ROOM[1]) / 2      # room corner in the tile
     meshes = [make_plane(size, 0.0, center_zero=False)]
 
-    def box(cx, cy, sx, sy):
+    def box(cx, cy, sx, sy, h=WALL_H):
         meshes.append(trimesh.creation.box(
-            (sx, sy, WALL_H), trimesh.transformations.translation_matrix([ox + cx, oy + cy, WALL_H / 2])))
+            (sx, sy, h), trimesh.transformations.translation_matrix([ox + cx, oy + cy, h / 2])))
 
     t = WALL_T
     box(ROOM[0] / 2, -t / 2, ROOM[0] + 2 * t, t)

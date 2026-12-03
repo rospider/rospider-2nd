@@ -1,0 +1,13 @@
+# Named places in the simulated room (rsp_rl/tasks/room.py), in ROOM coordinates [m, m, deg]:
+# a corner of the inside is (0, 0), the room is 5 x 4 m, the partition stands at x = 2.5 with its
+# 1 m door at y = 3..4. Every place is 0.5 m or more from walls and boxes.
+# `visit` is the order of the run; the robot starts at "home" facing +x.
+/**:
+  ros__parameters:
+    places: ["home", "door", "far_corner", "right_mid", "near_right"]
+    home:        [0.8, 0.8, 0.0]
+    door:        [1.9, 3.3, 0.0]
+    far_corner:  [3.3, 3.4, -90.0]
+    right_mid:   [4.4, 2.1, -90.0]
+    near_right:  [3.2, 0.7, 180.0]
+    visit: ["door", "far_corner", "right_mid", "near_right", "door", "home"]

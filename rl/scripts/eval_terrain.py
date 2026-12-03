@@ -68,6 +68,7 @@ from isaaclab.terrains.terrain_generator_cfg import TerrainGeneratorCfg  # noqa:
 from isaaclab_tasks.utils import parse_env_cfg  # noqa: E402
 from rospider_rl.terrains import STEP_WIDTH, TERRAIN_SIZE, RospiderSetStairsCfg  # noqa: E402
 from rsp_rl.tasks.walk_asset import EFFORT  # noqa: E402
+from rsp_rl.tasks.walk_v3 import belly_clearance  # noqa: E402
 
 K, LO, HI = args.kind, args.lo, args.hi
 STAIRS = K in ("up", "down")
@@ -128,7 +129,7 @@ cfg.scene.terrain.terrain_generator = TerrainGeneratorCfg(
 cfg.scene.terrain.max_init_terrain_level = 0 if noise_rows else args.rows - 1
 cfg.curriculum.terrain_levels = None
 cfg.episode_length_s = SECS + 2.0
-cfg.observations.policy.enable_corruption = False
+cfg.observations.policy.enable_corruption = os.environ.get("RSP_EVAL_NOISE", "") == "1"   # the training noise on the policy inputs
 cfg.events.push_robot = None
 cfg.terminations.base_too_low = None
 if getattr(cfg.terminations, "off_course", None) is not None:
@@ -191,6 +192,8 @@ feet = [robot.body_names.index(n) for n in robot.body_names if n.startswith("end
 front = [i for i in feet if robot.body_names[i] in ("end_LF", "end_RF")]
 z_feet0 = robot.data.body_pos_w[:, feet, 2].min(dim=1).values.clone()   # the floor under the start
 foot_max, body_max, hit_t = z(), z(), z()
+BELLY = "belly_scanner" in env_u.scene.sensors.keys()     # RSP_CLEAR_SENSOR=1: body-to-terrain clearance (walk_v3.py)
+clr_min, clr_sum, clr_lt = z() + 1.0, z(), [z(), z(), z()]
 fell, ended, side, died = z(torch.bool), z(torch.bool), z(torch.bool), z(torch.bool)
 
 steps = int(SECS / env_u.step_dt)
@@ -221,6 +224,12 @@ with torch.inference_mode():
         foot_max = torch.where(live, torch.maximum(foot_max, robot.data.body_pos_w[:, front, 2].max(dim=1).values - z_feet0), foot_max)
         body_max = torch.where(live, torch.maximum(body_max, pos[:, 2] - z_feet0), body_max)
         hit_t += (live & (ground.data.force_matrix_w[:, 0, 0, :].norm(dim=-1) > 1.0)).float()
+        if BELLY:
+            c = belly_clearance(env_u)
+            clr_min = torch.where(live, torch.minimum(clr_min, c), clr_min)
+            clr_sum += live.float() * c.clamp(max=0.2)
+            for j, lim in enumerate((0.01, 0.02, 0.03)):
+                clr_lt[j] += (live & (c < lim)).float()
         if K == "set":
             side |= live & (lat > WIDTH / 2) & (fwd < NEED)
         # stop measuring once the distance is done: past it the robot walks into the next tile
@@ -260,5 +269,9 @@ for i in range(args.rows):
           f"pitch_rms_deg={math.degrees(math.sqrt(f(pitch_sq / tl))):.2f} "
           f"front_foot_max_m={f(foot_max):.3f} body_max_m={f(body_max):.3f} body_touch_share={f(hit_t / tl):.3f} "
           f"rate_rms_dps={math.degrees(math.sqrt(f(rate_sq / tl))):.1f} n={int(m.sum())} secs={SECS:.0f}")
+    if BELLY:
+        print(f"CLEAR kind={K} value={val:.4f} clear_mean_m={f(clr_sum / tl):.3f} clear_min_m={f(clr_min):.3f} "
+              f"share_lt1cm={f(clr_lt[0] / tl):.3f} share_lt2cm={f(clr_lt[1] / tl):.3f} share_lt3cm={f(clr_lt[2] / tl):.3f} "
+              f"robots_lt1cm={f(clr_min < 0.01):.2f} robots_lt2cm={f(clr_min < 0.02):.2f}")
 sys.stdout.flush()
 os._exit(0)

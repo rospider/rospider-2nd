@@ -1,13 +1,35 @@
 # rsp_arm
 
-ROSpider 팔의 기구학과 팔 끝 선 추종입니다(용접선 추종 모사, [final-plan.md](../../docs/design/final-plan.md) 8절). **지금은 계산 모듈과 서보 모형 시뮬만 있고 ROS 노드는 없습니다. 실물 팔은 움직인 적이 없습니다.**
+ROSpider 팔의 기구학과 팔 끝 선 추종입니다(용접선 추종 모사, [final-plan.md](../../docs/design/final-plan.md) 8절). **12/03부터 ROS 노드 둘(`arm`: 자세·궤적, `seam`: 용접선·간격·계획)과 `launch/arm.launch.py`가 있습니다([board-plan.md](../../docs/design/board-plan.md) 2, 5절). 실물 팔은 움직인 적이 없습니다.** 12/01에 필릿 용접선 추종을 Isaac에서 돌렸습니다([final-plan.md 8.2](../../docs/design/final-plan.md)).
 
 | 파일 | 내용 |
 | --- | --- |
 | `rsp_arm/kinematics.py` | URDF(`rospider.urdf`)에서 읽은 순기구학, 수치 역기구학. 끝점 위치와 도구 숙임 각도(수평 아래로 몇 도)를 제어하고 `joint5`는 주어진 값으로 둠 |
 | `rsp_arm/follow.py` | 직선·곡선 경로, 점마다 역기구학, 서보 모형, 추종 시뮬과 오차 계산 |
-| `test/test_arm.py` | 7개 (`PYTHONPATH=src/rsp_arm python3 -m pytest src/rsp_arm/test`) |
+| `rsp_arm/seam.py` | 깊이 점에서 필릿 용접선(두 면의 교선) 찾기, 깊이 잡음 모형 |
+| `rsp_arm/weld.py` | 필릿 한 번 지나가기: 보는 자세, 경로 계획(접근·멈춤·본 구간·후퇴), 채점 |
+| `rsp_arm/gap.py` | 도구 끝과 용접선의 간격(따라, 옆, 모서리에서의 거리, 두 면까지), 레이저 점 삼각측량, 빔 보정 (board-plan 5.2) |
+| `rsp_arm/motion.py` | 관절 이동(속도 제한), 궤적 재표본 |
+| `rsp_arm/arm_node.py`, `seam_node.py` | ROS 노드 (board-plan 2) |
+| `rsp_arm/seam_image.py` | 컬러 영상의 용접선(키포인트 → 직선)으로 끝점의 옆 방향 보정량 계산 |
+| `test/test_seam.py`, `test/test_weld.py`, `test/synth_fillet.py` | 합성 깊이 영상(광선 추적)으로 검출 12개, 계획·채점·영상 보정 6개 |
+| [`tools/run_weld_task.sh`](../../tools/run_weld_task.sh) | 걷기 → 계단 → 용접선 추종 → 복귀를 시뮬 세 번으로 이어 돌림 (final-plan 8.6) |
+| [`rl/scripts/weld_seam_data.py`](../../rl/scripts/weld_seam_data.py), [`weld_seam_train.py`](../../rl/scripts/weld_seam_train.py) | 용접선 키포인트(YOLO pose) 학습 자료 생성, 학습과 검증 (final-plan 8.3) |
+| [`rl/scripts/sim_weld.py`](../../rl/scripts/sim_weld.py) | Isaac에서 검출 → 계획 → 추종 → 채점 (결과는 final-plan 8.2) |
+| `test/test_arm.py` | 8개. 전체 39개: `PYTHONPATH=src/rsp_arm python3 -m pytest src/rsp_arm/test` |
 | [`tools/arm_follow_sim.py`](../../tools/arm_follow_sim.py) | 시뮬 실행과 결과표 |
+
+## 용접선 추종의 선택지 (`rl/scripts/sim_weld.py`)
+
+| 인자 | 뜻 |
+| --- | --- |
+| `--laser` | 봉 대신 [레이저 홀더](../../hardware/laser_tool/README.md). 끝점은 포인터 50 mm 앞의 레이저 점 |
+| `--detect depth` (기본) / `yolo` / `nominal` | 지나가기 전: 깊이의 두 평면 교선 / 컬러 영상의 선을 예상 높이 평면에 되쏨 / 보지 않고 예상 위치 |
+| `--servo <모델>` `--servo_mode line` / `dot` | 지나가는 동안: 용접선과 계획이 기대한 자리의 차이(팔 모델 필요) / 영상에서 찾은 레이저 점을 용접선 위로(팔 모델 불필요, `--laser` 필요) |
+| `--arrive dx,dy,dyaw` | 걸어서 도착한 자리의 오차에서 시작: 보고, 몸을 바로잡고, 다시 봄 |
+| `--model_scale 1.05` | 계획에 쓰는 팔 모델을 실제보다 5 % 길게 |
+
+결과 비교는 final-plan 8.5에 있습니다. 지금 가장 나은 조합은 `--laser --detect depth --servo <모델> --servo_mode dot`입니다.
 
 ## 정한 것과 이유
 
@@ -45,5 +67,5 @@ ROSpider 팔의 기구학과 팔 끝 선 추종입니다(용접선 추종 모사
 
 ## 아직 없는 것
 
-- ROS 노드(관절 목표 발행, 서보 펄스 변환), 영상에서 선 찾기, 훑어서 3D 경로 만들기
+- 레이저 점·YOLO 용접선을 찾는 ROS 노드, `run_arm_task` 액션 (ROS 노드 `arm`, `seam`은 12/03에 추가)
 - 물리 시뮬(Isaac)에서의 확인, 팔 서보 실측, 팔 길이 실측

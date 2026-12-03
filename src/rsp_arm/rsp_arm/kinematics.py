@@ -36,9 +36,15 @@ class Arm:
     length_scale multiplies every link offset after joint1's origin: a model of an arm whose
     links are longer or shorter than the URDF says (final-plan.md 8: the vendor's IK constants
     and the URDF differ by about 20 %, the real lengths are not measured yet).
+    `tool` [m] moves the tip further along the last link's z axis (a rod in the gripper); a
+    3-vector moves it by (x, y, z) in the last link's frame (a laser beside the axis: the tip is
+    then the laser's spot at the working distance; joint5 must stay at 0).
+    `tip` may be a frame on an earlier link, e.g. `depth_cam_frame` on link4: then only fk()
+    applies and it reads the first `n` angles of q.
     """
 
-    def __init__(self, urdf: str | Path, tip: str = "end_effector_link", length_scale: float = 1.0):
+    def __init__(self, urdf: str | Path, tip: str = "end_effector_link", length_scale: float = 1.0,
+                 tool=0.0):
         root = ET.parse(str(urdf)).getroot()
         by_child = {j.find("child").get("link"): j for j in root.findall("joint")}
         chain, link = [], tip
@@ -64,9 +70,28 @@ class Arm:
             if len(names) > 1 or (names and axis is None):  # every offset after joint1's own origin
                 xyz = xyz * length_scale
             self.steps.append((R, xyz, axis))
-        if tuple(names) != ARM_JOINTS:
-            raise ValueError(f"expected the joints {ARM_JOINTS} between base_link and {tip}, found {names}")
+        if tuple(names) != ARM_JOINTS[:len(names)] or not names:
+            raise ValueError(f"expected the first joints of {ARM_JOINTS} between base_link and {tip}, found {names}")
+        if np.any(np.asarray(tool, float) != 0.0):  # a rod along the last link's z axis, or (x, y, z) from the tip
+            off = np.array([0.0, 0.0, float(tool)]) if np.ndim(tool) == 0 else np.asarray(tool, float)
+            self.steps.append((np.eye(3), off, None))
+        self.n = len(names)                        # 5 for the tip; 4 for a frame on link4 (the camera)
         self.lower, self.upper = np.array(self.lower), np.array(self.upper)
+
+    def clamp_to_servos(self, servo_file) -> "Arm":
+        """Narrow the joint limits to the servos' stored angle limits (servos_arm.yaml `limits`
+        [pulses]); the URDF's +-2.09 rad is wider than some servos go. Returns self."""
+        import yaml
+        with open(servo_file) as f:
+            d = yaml.safe_load(f)
+        rad = math.radians(float(d["range_deg"])) / int(d["ticks"])
+        for k, name in enumerate(ARM_JOINTS[:self.n]):
+            j = d["joints"].get(name, {})
+            if "limits" not in j:
+                continue
+            a, b = (int(j.get("direction", 1)) * (p - d["center"] - j.get("offset", 0)) * rad for p in j["limits"])
+            self.lower[k], self.upper[k] = max(self.lower[k], min(a, b)), min(self.upper[k], max(a, b))
+        return self
 
     def fk(self, q) -> tuple[np.ndarray, np.ndarray]:
         """q: the five joint angles [rad]. Returns the tip position [m] and its rotation."""

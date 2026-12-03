@@ -1,0 +1,187 @@
+{
+ "frame": "gripper_link, mm",
+ "r_joint_rad": {
+  "off (vendor default 500 pulses)": 0.0,
+  "on": 0.1,
+  "never_above": 0.13,
+  "never_below": -0.55,
+  "checked_down_to": -0.66
+ },
+ "removed_links": [
+  "l_link",
+  "r_in_link",
+  "l_in_link",
+  "r_out_link",
+  "l_out_link"
+ ],
+ "v2_bracket": {
+  "file": "v2_bracket.stl",
+  "triangles": 1800,
+  "volume_cm3": 16.09,
+  "size_mm": [
+   83.0,
+   45.1,
+   41.4
+  ],
+  "bodies": 1
+ },
+ "v2_lever": {
+  "file": "v2_lever.stl",
+  "triangles": 768,
+  "volume_cm3": 8.61,
+  "size_mm": [
+   27.2,
+   36.8,
+   62.3
+  ],
+  "bodies": 1
+ },
+ "v2_assembly": {
+  "file": "v2_assembly.stl",
+  "triangles": 2568,
+  "volume_cm3": 24.7,
+  "size_mm": [
+   55.0,
+   69.9,
+   83.0
+  ],
+  "bodies": 2
+ },
+ "smallest_gap_mm (and the crank angle there; negative = overlap; boxes exact, keel inside/outside only)": {
+  "lever_to_palm": [
+   0.88,
+   -0.47
+  ],
+  "lever_to_bracket": [
+   1.31,
+   -0.55
+  ],
+  "crank_to_bracket": [
+   3.43,
+   -0.54
+  ]
+ },
+ "bracket_to_palm_mm (the saddle sits on the servo case on purpose, fit 0.3)": 0.27,
+ "gaps_at_full_close_-0.66_mm": {
+  "lever_to_bracket": -0.26,
+  "lever_to_palm": 0.4
+ },
+ "lever_bracket_overlap_mm3 (the screw's tip is not modelled: it goes through the window)": {
+  "-0.66": 1.08,
+  "-0.55": 0.0,
+  "0.00": 0.0,
+  "0.10": 0.0,
+  "0.13": 0.0
+ },
+ "screw": {
+  "tip_past_pointer_surface_mm": {
+   "-0.55": -16.57,
+   "-0.20": -8.76,
+   "0.00": -2.63,
+   "0.10": 0.8,
+   "0.13": 1.87,
+   "0.20": 4.43,
+   "0.30": 8.21
+  },
+  "travel_per_0.01rad_mm": 0.4,
+  "tip_radius_from_crank_axis_mm": 40.5
+ },
+ "strength (PLA ~45 MPa along layers, ~25 across)": {
+  "button 5 N": {
+   "clip_lower_jaw_MPa": 1.1,
+   "keel_MPa (9 x 9, 54 mm lever)": 2.2
+  },
+  "servo stall 29 N (1.18 N m at the tip)": {
+   "clip_lower_jaw_MPa": 6.4,
+   "keel_MPa (9 x 9, 54 mm lever)": 12.9
+  }
+ },
+ "mass_g": {
+  "removed_links_urdf": 11.8,
+  "bracket_solid_pla": 20.0,
+  "lever_solid_pla": 10.7,
+  "pointer_assumed": 30.0,
+  "stays (palm + servo + crank, urdf)": 57.8
+ },
+ "tool": {
+  "laser_axis": "the tool axis (x = 0, y = 0 in gripper_link), wrist roll does not move the spot",
+  "exit_z_gripper_link_mm": 149.0,
+  "exit_z_link5_mm": 152.5
+ },
+ "camera": {
+  "picture_hidden_pct": {
+   "v2_on": 11.7,
+   "v2_off": 11.8,
+   "gripper_as_is": 2.4
+  },
+  "hidden_rows": {
+   "v2_on": [
+    301,
+    399
+   ],
+   "v2_off": [
+    301,
+    399
+   ],
+   "gripper_as_is": [
+    346,
+    399
+   ]
+  },
+  "spot_by_distance_ahead_of_the_exit_mm": {
+   "10": {
+    "pixel": [
+     311.8,
+     312.8
+    ],
+    "in_picture": true,
+    "seen": false
+   },
+   "15": {
+    "pixel": [
+     312.0,
+     309.2
+    ],
+    "in_picture": true,
+    "seen": false
+   },
+   "20": {
+    "pixel": [
+     312.2,
+     305.9
+    ],
+    "in_picture": true,
+    "seen": false
+   },
+   "30": {
+    "pixel": [
+     312.6,
+     299.7
+    ],
+    "in_picture": true,
+    "seen": true
+   },
+   "50": {
+    "pixel": [
+     313.4,
+     289.3
+    ],
+    "in_picture": true,
+    "seen": true
+   },
+   "80": {
+    "pixel": [
+     314.2,
+     277.2
+    ],
+    "in_picture": true,
+    "seen": true
+   }
+  },
+  "seam_line_+-60mm_across_the_spot_seen_pct (by distance ahead of the exit)": {
+   "40": 100.0,
+   "50": 100.0,
+   "60": 100.0
+  }
+ }
+}

@@ -1,0 +1,407 @@
+{
+ "frame": "gripper_link, mm (+x = world down)",
+ "shaft_mm": [
+  18.8,
+  10.1,
+  17.7
+ ],
+ "press": {
+  "radius_shaft_to_press_point_mm": 38.0,
+  "push_direction_from_straight_up_deg": 19.4,
+  "press_point_slot_from_front_mm": [
+   43.0,
+   50.0
+  ],
+  "head_top_past_button_top_mm (+ = pressing)": {
+   "-0.450": -25.25,
+   "0.000": -8.46,
+   "0.250": 0.8,
+   "0.268": 1.44
+  },
+  "travel_per_pulse_mm": 0.16,
+  "force_at_the_button_if_the_servo_stalls_N (1.18 N.m)": 31.1
+ },
+ "r_joint_rad": {
+  "off (vendor default 500)": 0.0,
+  "on": 0.25,
+  "never_above": 0.268,
+  "lowest_checked": -0.45
+ },
+ "r_joint_pulses (500 = 0 rad; the turning sense is set when the crank is fitted)": {
+  "off": 500,
+  "on": 560,
+  "max": 564,
+  "lowest": 393
+ },
+ "files (gripper_link frame; turn them onto a flat face in the slicer)": {
+  "v9_body": {
+   "file": "v9_body.stl",
+   "volume_cm3": 23.46,
+   "size_mm": [
+    70.6,
+    31.8,
+    34.8
+   ],
+   "bodies": 1
+  },
+  "v9_cover": {
+   "file": "v9_cover.stl",
+   "volume_cm3": 2.61,
+   "size_mm": [
+    46.8,
+    2.5,
+    33.3
+   ],
+   "bodies": 1
+  },
+  "v9_jaw": {
+   "file": "v9_jaw.stl",
+   "volume_cm3": 10.05,
+   "size_mm": [
+    40.0,
+    42.4,
+    61.7
+   ],
+   "bodies": 1
+  },
+  "v9_arm_b": {
+   "file": "v9_arm_b.stl",
+   "volume_cm3": 2.53,
+   "size_mm": [
+    17.5,
+    5.0,
+    51.4
+   ],
+   "bodies": 1
+  },
+  "v9_bush": {
+   "file": "v9_bush.stl",
+   "volume_cm3": 0.06,
+   "size_mm": [
+    5.0,
+    5.4,
+    5.0
+   ],
+   "bodies": 1
+  },
+  "v9_bracket": {
+   "file": "v9_bracket.stl",
+   "volume_cm3": 13.19,
+   "size_mm": [
+    36.7,
+    20.5,
+    95.1
+   ],
+   "bodies": 1
+  },
+  "v9_assembly": {
+   "file": "v9_assembly.stl",
+   "volume_cm3": 51.9,
+   "size_mm": [
+    70.6,
+    47.6,
+    103.1
+   ],
+   "bodies": 2
+  },
+  "irc_clamp_ring": {
+   "file": "irc_clamp_ring.stl",
+   "volume_cm3": 6.87,
+   "from": "irc2026 hardware/end_effector/03_bracket_v6_print.stl, cut, not changed"
+  }
+ },
+ "1_overlap_mm3_over_the_range Q_LO..Q_MAX (0 = clear)": {
+  "arm B vs body": 0.0,
+  "arm B vs bracket": 0.0,
+  "arm B vs bush": 0.0,
+  "arm B vs cover": 0.0,
+  "arm B vs plug + cable": 0.0,
+  "arm B vs pointer (clip +y)": 0.0,
+  "arm B vs pointer (clip -y)": 0.0,
+  "arm B vs servo case + connectors": 0.0,
+  "arm B vs servo horn": 0.0,
+  "crank l_link vs body": 0.0,
+  "crank l_link vs bracket": 0.0,
+  "crank l_link vs bush": 0.0,
+  "crank l_link vs cover": 0.0,
+  "crank l_link vs plug + cable": 0.0,
+  "crank l_link vs pointer (clip +y)": 0.0,
+  "crank l_link vs pointer (clip -y)": 0.0,
+  "crank l_link vs servo case + connectors": 0.0,
+  "crank r_link (mirror) vs body": 0.0,
+  "crank r_link (mirror) vs bracket": 0.0,
+  "crank r_link (mirror) vs bush": 0.0,
+  "crank r_link (mirror) vs cover": 0.0,
+  "crank r_link (mirror) vs plug + cable": 0.0,
+  "crank r_link (mirror) vs pointer (clip +y)": 0.0,
+  "crank r_link (mirror) vs pointer (clip -y)": 0.0,
+  "crank r_link (mirror) vs servo case + connectors": 0.0,
+  "jaw (arm A + bar) vs body": 0.0,
+  "jaw (arm A + bar) vs bracket": 0.0,
+  "jaw (arm A + bar) vs bush": 0.0,
+  "jaw (arm A + bar) vs cover": 0.0,
+  "jaw (arm A + bar) vs plug + cable": 0.0,
+  "jaw (arm A + bar) vs pointer (clip +y)": 0.0,
+  "jaw (arm A + bar) vs pointer (clip -y)": 0.0,
+  "jaw (arm A + bar) vs servo case + connectors": 0.0,
+  "jaw (arm A + bar) vs servo horn": 0.0,
+  "press screw+nuts vs body": 0.0,
+  "press screw+nuts vs bracket": 0.0,
+  "press screw+nuts vs bush": 0.0,
+  "press screw+nuts vs cover": 0.0,
+  "press screw+nuts vs plug + cable": 0.0,
+  "press screw+nuts vs servo case + connectors": 0.0,
+  "press screw+nuts vs servo horn": 0.0
+ },
+ "1_cranks_in_the_pocket (l_link, r_link; 0 = fits)": [
+  0.0,
+  0.0
+ ],
+ "1_arm_B_vs_bar (faces touch, 0)": -0.0,
+ "1_press_head_past_button_top_mm at OFF +- half a spline step (- = not pressing)": {
+  "-0.13": -13.39,
+  "+0.00": -8.46,
+  "+0.13": -3.58
+ },
+ "1_press_slot": {
+  "43.0 mm from the front": "slot reaches",
+  "50.0 mm from the front": "slot reaches",
+  "46.5 mm from the front": "slot reaches"
+ },
+ "1_fixed_parts_overlap_mm3 (0 = clear)": {
+  "body vs servo (real mesh)": 0.0,
+  "cover vs servo": 0.0,
+  "body vs cover": 0.0,
+  "body vs bracket": -0.0,
+  "bush vs body": 0.0,
+  "plug + cable vs body": 0.0,
+  "plug + cable vs cover": 0.0,
+  "bracket vs pointer (clip +y / -y)": [
+   0.0,
+   0.0
+  ],
+  "body+cover vs pointer (clip +y / -y)": [
+   0.0,
+   0.0
+  ]
+ },
+ "1_servo_real_mm": {
+  "case_x": [
+   9.8,
+   44.8
+  ],
+  "case_y": [
+   -8.3,
+   10.1
+  ],
+  "case_z": [
+   4.3,
+   30.5
+  ],
+  "shaft": [
+   18.8,
+   10.1,
+   17.67
+  ],
+  "horn_r": 9.6,
+  "crank_faces_y": [
+   14.75,
+   17.75
+  ],
+  "connectors (rear, front)": [
+   [
+    26.6,
+    -16.0,
+    8.9,
+    31.8,
+    -8.5,
+    17.0
+   ],
+   [
+    26.6,
+    -16.1,
+    17.5,
+    31.8,
+    -8.6,
+    25.6
+   ]
+  ]
+ },
+ "1_gaps_mm": {
+  "pointer bottom to cradle": 0.3,
+  "pointer top to spine": 0.9,
+  "cover to arm A rim": 1.65,
+  "crank to cover": 1.85,
+  "arm B to -y wall": 0.2,
+  "servo case all round": 0.3
+ },
+ "2_assembly_overlap_mm3 (0 = the step can be done; tools include the handle)": {
+  "B1 servo (real mesh) into the body from +y": 0.0,
+  "B2 plug into the rear connector through the -y wall window, along +y": 0.0,
+  "B3 cover over the horn along -y": 0.0,
+  "B3 4 x M3 x 10 flat head into the cover: M3 driver (shaft 5 x 75, handle 26 x 100)": 0.0,
+  "B4 crank onto the spline along -y": 0.0,
+  "B4 horn screw: M2 driver (shaft 3 x 60, handle 22 x 90)": 0.0,
+  "B5 jaw (arm A + bar) from the front, 3.8 mm off to +y, along -z": 0.0,
+  "B5 then -y 3.8 mm: the crank drops into arm A's pocket": 0.0,
+  "B5 jaw with the r_link crank instead (mirror) at its place": 0.0,
+  "B6 arm B with the bush, along +y from 40 mm out": 0.0,
+  "B6 pivot M3 x 12 + washer: M3 driver (shaft 5 x 75, handle 26 x 100)": 0.0,
+  "B6 arm B to bar, 2 x M3 x 10: M3 driver (shaft 5 x 75, handle 26 x 100)": 0.0,
+  "B7 press screw down into the slot, nuts by hand: fingers / tweezers (8 x 40)": 0.0,
+  "B7 lock nut under the bar: fingers / tweezers (8 x 40)": 0.0,
+  "B8 pointer into the bracket from behind (clip +y / -y), bracket alone": [
+   0.0,
+   0.0
+  ],
+  "B8 irc ring ear screws, both sides: M3 driver (shaft 5 x 75, handle 26 x 100)": 0.0,
+  "R1 body unit onto the wrist disc along -z (lip over the disc; last 0.2 mm = contact)": 0.0,
+  "R2 3 x M2 x 6 into the wrist disc: M2 driver (shaft 3 x 60, handle 22 x 90)": 0.0,
+  "R3 bracket with the pointer along -z from 60 mm ahead, jaw at OFF": 0.0,
+  "R3 same with the clip on -y": 0.0,
+  "R3 spine in the channel at its place (0 = slides)": -0.0,
+  "R3 2 bolts M3 x 18 (M3 driver (shaft 5 x 75, handle 26 x 100)) from +y / 2 nuts (fingers / tweezers (8 x 40)) from -y, by wrist roll q5": {
+   "+0.0": [
+    0.0,
+    0.0
+   ]
+  },
+  "charging = R3 backwards": "same paths"
+ },
+ "3_wrist_roll_joint5 (URDF +-2.09 rad; overlap > 0.5 mm3 counts)": {
+  "link4": {
+   "model": "mesh",
+   "joint5_rad_touching": []
+  },
+  "camera_connect_link": {
+   "model": "mesh",
+   "joint5_rad_touching": []
+  },
+  "depth_cam_link": {
+   "model": "convex hull (mesh not closed)",
+   "joint5_rad_touching": [
+    -2.09,
+    -2.04,
+    -1.99,
+    -1.94,
+    -1.89,
+    -1.84,
+    -1.79,
+    -1.74,
+    1.86,
+    1.91,
+    1.96,
+    2.01,
+    2.06
+   ]
+  }
+ },
+ "4_mass_g (printed parts as solid PLA)": {
+  "body": 29.1,
+  "cover": 3.2,
+  "jaw (arm A + bar)": 12.5,
+  "arm B": 3.1,
+  "bush": 0.1,
+  "bracket": 16.4,
+  "servo": 36.3,
+  "crank": 2.1,
+  "pointer": 30.0,
+  "screws, nuts, inserts (about 14)": 8.0,
+  "total": 140.8
+ },
+ "4_com_mm": [
+  13.8,
+  0.1,
+  32.8
+ ],
+ "4_worst_gravity_torque_Nm (HX-12H 1.18; arm servos as hardware.yaml)": {
+  "joint3": 0.231,
+  "joint4": 0.12,
+  "joint5": 0.019
+ },
+ "4_spine_bending_at_the_channel_mouth_at_a_stall_MPa (PLA ~50, layers ~20-30)": 4.8,
+ "4_bracket_bolt_load_at_a_stall_N (M3 double shear; spine bearing 3 x 9 mm)": {
+  "per bolt": 75.0,
+  "bearing_MPa": 2.8
+ },
+ "5_fasteners": [
+  {
+   "where": "body -> link5 horn disc",
+   "what": "3 x M2 x 6 (into the disc's 14 mm circle holes; 4th hole unused)",
+   "hole": "2.4 through 2.5 mm, counterbore 4.4 from the front",
+   "access": "hex key from the front, before the bracket",
+   "unknown": "screw size and thread of the disc holes (mesh: about 1.6 mm)"
+  },
+  {
+   "where": "body centring lip",
+   "what": "-",
+   "hole": "ring 19.5 inside, 1.5 deep, round the disc",
+   "access": "-",
+   "unknown": "the disc's real diameter (mesh 19.0)"
+  },
+  {
+   "where": "cover -> body",
+   "what": "4 x M3 x 10 self-tapping (or M3 x 10 + inserts)",
+   "hole": "3.4 in the cover, pilot 2.5 x 5.5 in the bosses",
+   "access": "driver from +y, before the jaw",
+   "unknown": "-"
+  },
+  {
+   "where": "crank -> servo horn",
+   "what": "the vendor horn screw (as now)",
+   "hole": "-",
+   "access": "driver from +y through arm A's 6.8 hole",
+   "unknown": "spline steps: the crank's angle on the spline"
+  },
+  {
+   "where": "jaw arm B pivot",
+   "what": "M3 x 12 + washer, printed bush 5.0 x 5.4 (B turns on it), M3 heat-set insert in the -y wall",
+   "hole": "insert 4.0 x 4.5, arm B 5.4",
+   "access": "driver from -y",
+   "unknown": "-"
+  },
+  {
+   "where": "arm B -> bar end",
+   "what": "2 x M3 x 10 self-tapping",
+   "hole": "3.4 in arm B, pilot 2.5 x 8 in the bar",
+   "access": "driver from -y",
+   "unknown": "-"
+  },
+  {
+   "where": "press screw",
+   "what": "M3 x 12 button head (dome up) + 2 M3 nuts: upper nut sets the height, lower nut locks",
+   "hole": "slot 3.4 wide in the cross bar, 43-50 mm from the pointer's front",
+   "access": "fingers / 5.5 wrench at OFF, before the bracket",
+   "unknown": "button position, height and travel"
+  },
+  {
+   "where": "irc clamp ring",
+   "what": "2 x M3 + nuts in the irc ears (unchanged)",
+   "hole": "irc",
+   "access": "driver along y from either side",
+   "unknown": "-"
+  },
+  {
+   "where": "bracket spine -> body channel",
+   "what": "2 x M3 x 18 + 2 M3 nuts",
+   "hole": "3.4 through cheek, spine, cheek; hex pocket 5.8 x 2.5 in the -y cheek",
+   "access": "driver from +y, nuts pushed in from -y",
+   "unknown": "-"
+  }
+ ],
+ "5_cable": {
+  "exits": "windows in the bottom wall and the -y wall at the rear (connector place unknown)",
+  "route": "down the back plate to the wrist, then to the joint5 servo (ID 23) with a slack loop for the roll range",
+  "unknown": "HX-12H connector place, cable length"
+ },
+ "6_camera": {
+  "picture_hidden_pct": 2.1,
+  "spot_seen": {
+   "20": false,
+   "30": false,
+   "50": true,
+   "80": true
+  },
+  "seam_+-60mm_seen_pct_at_50": 100.0
+ }
+}

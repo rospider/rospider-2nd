@@ -52,7 +52,7 @@ if [ -n "$QUICK" ]; then
     env $COMMON RSP_SCAN_DROP=0.1 $CAM "$@" $ee timeout 900 ./rospider rl rl/scripts/eval_terrain.py --ckpt $C/$OUT/$NAME.pt \
       --task Rsp-ScratchHouse-v1-Play --kind "${QUICK_KIND:-up}" $QUICK_ARGS --lo "${QUICK_LO:-0.08}" --hi "${QUICK_HI:-0.16}" --rows 5 --per_level 96 --tread 0.28 \
       --speed "$sp" > $OUT/quick_${q}_$NAME.log 2>&1
-    grep -a '^RESULT' $OUT/quick_${q}_$NAME.log > $OUT/quick_${q}_$NAME.txt
+    grep -a '^RESULT\|^CLEAR' $OUT/quick_${q}_$NAME.log > $OUT/quick_${q}_$NAME.txt
     say "$NAME quick ($ee speed $sp): $(grep -oE 'value=[0-9.]+|pass=[0-9.]+|reached=[0-9.]+|fwd_m=[0-9.]+|body_touch_share=[0-9.]+' $OUT/quick_${q}_$NAME.txt | paste -sd' ')"
   done
   exit 0

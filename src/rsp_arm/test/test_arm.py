@@ -65,3 +65,11 @@ def test_follow_with_an_ideal_servo_stays_on_the_line():
     r = follow(arm, path, pitch, speed=0.010, deadband=(0.0, 0.0), lag_s=0.02)
     assert r["side_rms"] < 0.0015 and r["height_rms"] < 0.0015     # only the 0.24 deg ticks are left
     assert abs(r["speed_mean"] - 0.010) < 0.001
+
+
+def test_servo_limits_narrow_the_urdf_limits():
+    arm = Arm(URDF).clamp_to_servos(URDF.parents[1] / "config" / "servos_arm.yaml")
+    pulse = math.radians(240) / 1000
+    assert abs(arm.lower[3] - (80 - 500) * pulse) < 1e-9          # ID 22 stops at 80
+    assert abs(arm.upper[0] - (980 - 500) * pulse) < 1e-9         # ID 19 stops at 980
+    assert abs(arm.lower[1] + 2.09) < 0.01                         # ID 20: the URDF's limit stays

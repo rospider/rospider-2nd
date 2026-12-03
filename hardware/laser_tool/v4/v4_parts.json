@@ -1,0 +1,137 @@
+{
+ "frame": "gripper_link, mm (+x = world down in the walking pose)",
+ "r_joint_rad": {
+  "off (vendor default)": 0.0,
+  "on": 0.2,
+  "never_below": -0.55,
+  "never_above": 0.227
+ },
+ "shaft_mm": [
+  16.0,
+  9.6,
+  34.1
+ ],
+ "v4_carrier": {
+  "file": "v4_carrier.stl",
+  "volume_cm3": 30.4,
+  "size_mm": [
+   46.3,
+   47.1,
+   100.5
+  ],
+  "bodies": 1
+ },
+ "v4_sleeve": {
+  "file": "v4_sleeve.stl",
+  "volume_cm3": 1.23,
+  "size_mm": [
+   13.0,
+   14.0,
+   10.1
+  ],
+  "bodies": 1
+ },
+ "v4_assembly": {
+  "file": "v4_assembly.stl",
+  "volume_cm3": 31.64,
+  "size_mm": [
+   46.3,
+   47.1,
+   100.5
+  ],
+  "bodies": 2
+ },
+ "r_joint_pulses (500 = 0 rad, direction to be set when the crank is re-fitted)": {
+  "off": 500,
+  "on": 548,
+  "max": 554,
+  "min": 369
+ },
+ "screw": {
+  "tip_past_button_top_mm": {
+   "-0.550": -16.76,
+   "0.000": -3.75,
+   "0.200": 0.8,
+   "0.227": 1.39
+  },
+  "push_direction_from_straight_up_deg": 24.1,
+  "travel_per_pulse_mm": 0.11
+ },
+ "overlap_mm3 over the range (0 = clear)": {
+  "sleeve_vs_carrier": 0.0,
+  "sleeve_vs_pointer_without_screw": 0.0,
+  "crank_vs_carrier": 0.0,
+  "crank_vs_pointer": 0.0,
+  "sleeve_vs_servo": 0.0
+ },
+ "static_overlaps_mm3": {
+  "servo_vs_carrier (cradle walls touch on purpose)": -0.0,
+  "servo_vs_pointer": 0.0,
+  "horn_vs_pointer": 0.0,
+  "horn_vs_carrier": 0.0
+ },
+ "mass_and_balance": {
+  "v4_total_g": 110.6,
+  "v4_com_gripper_frame_mm": [
+   9.8,
+   13.3,
+   36.5
+  ],
+  "old_gripper_g (urdf, fingers closed)": 69.6,
+  "old_com_mm (fingers taken at z 60)": [
+   7.1,
+   4.0,
+   38.3
+  ],
+  "worst_gravity_torque_Nm (mass x g x distance from the joint axis)": {
+   "joint4": {
+    "v4": 0.098,
+    "old_gripper": 0.062
+   },
+   "joint5": {
+    "v4": 0.018,
+    "old_gripper": 0.006
+   },
+   "joint3": {
+    "v4": 0.185,
+    "old_gripper": 0.117
+   }
+  },
+  "servo_limits_Nm": {
+   "joint3, joint4, joint5 (HX-12H)": 1.18
+  },
+  "parts_g": {
+   "carrier (solid PLA)": 37.7,
+   "sleeve (solid PLA)": 1.5,
+   "servo HX-12H": 36.3,
+   "crank (urdf r_link)": 2.1,
+   "pointer (assumed)": 30.0,
+   "screws": 3.0
+  }
+ },
+ "tool": {
+  "laser_axis": "the tool axis (x = 0, y = 0)",
+  "exit_z_gripper_link_mm": 100.5,
+  "exit_z_link5_mm": 104.0
+ },
+ "camera": {
+  "picture_hidden_pct": 1.9,
+  "hidden_rows": [
+   325,
+   399
+  ],
+  "spot_seen_by_distance_ahead_of_the_exit_mm": {
+   "10": false,
+   "20": false,
+   "30": false,
+   "50": true,
+   "80": true,
+   "120": true
+  },
+  "seam_+-60mm_seen_pct": {
+   "50": 100.0,
+   "80": 100.0,
+   "120": 100.0
+  }
+ }
+}

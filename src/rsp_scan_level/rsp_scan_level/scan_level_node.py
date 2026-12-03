@@ -15,6 +15,9 @@ Time: beam i was taken at scan start + i x time_increment. Some drivers stamp a 
 time of its last beam: set stamp_is_end and the header is moved back by the scan duration. Roll
 and pitch are interpolated from the IMU at each beam's time. A scan is held back until the IMU
 has a sample newer than its last beam (at most `wait` s, then it goes out with the latest).
+With deskew_yaw [true] every beam is also turned by how much the body's heading (IMU yaw) differs
+between that beam's time and the time of the LAST beam, and the output scan is stamped with the
+time of the last beam and time_increment 0: one instant, which is what slam_toolbox assumes.
 
 Parameters: stamp_is_end [false], beams_reversed [false: beam 0 was taken first; true for a
 driver that reverses the order of a clockwise lidar, as ldlidar_stl_ros2 does with
@@ -34,7 +37,7 @@ from geometry_msgs.msg import TransformStamped
 from rclpy.node import Node
 from rclpy.time import Time
 from sensor_msgs.msg import Imu, LaserScan
-from std_msgs.msg import Float32
+from std_msgs.msg import Bool, Float32
 from tf2_ros import Buffer, TransformBroadcaster, TransformListener
 
 from .core import level_scan
@@ -57,6 +60,7 @@ class ScanLevelNode(Node):
         p("floor_clear", 0.04)
         p("ceiling", 0.0)
         p("wait", 0.05)
+        p("deskew_yaw", True)
         p("base_frame", "base_link")
         p("footprint_frame", "base_footprint")
         p("level_frame", "lidar_level")
@@ -70,6 +74,8 @@ class ScanLevelNode(Node):
         self.create_subscription(Imu, "imu", self._imu, 100)
         self.create_subscription(LaserScan, "scan_in", self._scan, 10)
         self.pub = self.create_publisher(LaserScan, "scan", 10)
+        self.hold = False                    # scan_hold (std_msgs/Bool) true: no scan goes out (on stairs, nav-plan N5)
+        self.create_subscription(Bool, "scan_hold", lambda m: setattr(self, "hold", bool(m.data)), 10)
         self.pub_drop = self.create_publisher(Float32, "scan_dropped", 10)
         self.create_timer(0.01, self._flush)
 
@@ -77,9 +83,14 @@ class ScanLevelNode(Node):
         t = Time.from_msg(m.header.stamp).nanoseconds * 1e-9
         q = m.orientation
         gb = quat_R(q.x, q.y, q.z, q.w).T @ np.array([0.0, 0.0, -1.0])   # gravity in the body
-        self.att.append((t, math.atan2(-gb[1], -gb[2]), math.atan2(gb[0], math.hypot(gb[1], gb[2]))))
+        yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+        if self.att:                                  # unwrapped, so that it can be interpolated
+            yaw += 2 * math.pi * round((self.att[-1][3] - yaw) / (2 * math.pi))
+        self.att.append((t, math.atan2(-gb[1], -gb[2]), math.atan2(gb[0], math.hypot(gb[1], gb[2])), yaw))
 
     def _scan(self, m: LaserScan):
+        if self.hold:
+            return
         self.pending.append((self.get_clock().now().nanoseconds * 1e-9, m))
 
     def _mount(self, frame: str) -> bool:
@@ -114,6 +125,9 @@ class ScanLevelNode(Node):
             order = np.arange(n)[::-1] if self.g("beams_reversed") else np.arange(n)
             tb = t0 + m.time_increment * order
             roll, pitch = np.interp(tb, a[:, 0], a[:, 1]), np.interp(tb, a[:, 0], a[:, 2])
+            deskew = bool(self.g("deskew_yaw")) and dur > 0.0
+            t_ref = t0 + dur if deskew else t0
+            yaw = np.interp(tb, a[:, 0], a[:, 3]) - np.interp(t_ref, a[:, 0], a[:, 3]) if deskew else None
             h = float(self.g("body_height"))
             if self.g("height_from_tf"):
                 try:
@@ -123,12 +137,12 @@ class ScanLevelNode(Node):
             ceil = float(self.g("ceiling"))
             out = level_scan(m.ranges, m.angle_min, m.angle_increment, roll, pitch, *self.mount, h,
                              floor_clear=float(self.g("floor_clear")), ceiling=ceil if ceil > 0 else None,
-                             range_min=m.range_min, range_max=m.range_max)
+                             range_min=m.range_min, range_max=m.range_max, yaw=yaw)
             s = LaserScan()
-            s.header.stamp = Time(nanoseconds=int(t0 * 1e9)).to_msg()
+            s.header.stamp = Time(nanoseconds=int(t_ref * 1e9)).to_msg()
             s.header.frame_id = self.g("level_frame")
             s.angle_min, s.angle_max, s.angle_increment = m.angle_min, m.angle_max, m.angle_increment
-            s.time_increment, s.scan_time, s.range_min, s.range_max = m.time_increment, m.scan_time, m.range_min, m.range_max
+            s.time_increment, s.scan_time, s.range_min, s.range_max = (0.0 if deskew else m.time_increment), m.scan_time, m.range_min, m.range_max
             s.ranges = out.ranges.astype(np.float32).tolist()
             tf = TransformStamped()
             tf.header.stamp, tf.header.frame_id, tf.child_frame_id = s.header.stamp, self.g("footprint_frame"), self.g("level_frame")

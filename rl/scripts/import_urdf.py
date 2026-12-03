@@ -62,6 +62,21 @@ for p in stage.Traverse():
     if p.HasAPI(UsdPhysics.DriveAPI, "angular"):
         UsdPhysics.DriveAPI(p, "angular").GetTypeAttr().Set("force")
         n_drive += 1
+# Links without <inertial> (frames: base_footprint, lidar_frame, depth_cam_frame, end_effector_link)
+# come out as rigid bodies without a mass, and PhysX then gives each 1 kg: two of them sit at the
+# end of the arm, and joint3 could not hold it up (rl/scripts/sim_weld.py, 2026-11-30).
+import xml.etree.ElementTree as ET  # noqa: E402
+
+from pxr import Gf  # noqa: E402
+
+massless = {l.get("name") for l in ET.parse(str(urdf)).getroot().findall("link") if l.find("inertial") is None}
+n_massless = 0
+for p in stage.Traverse():
+    if p.GetName() in massless and p.HasAPI(UsdPhysics.RigidBodyAPI):
+        m = UsdPhysics.MassAPI.Apply(p)
+        m.CreateMassAttr(1e-4)
+        m.CreateDiagonalInertiaAttr(Gf.Vec3f(1e-9, 1e-9, 1e-9))
+        n_massless += 1
 stage.Save()
 bodies, cols, mass = [], {}, 0.0
 for p in stage.Traverse(Usd.TraverseInstanceProxies()):
@@ -77,6 +92,7 @@ root = [str(p.GetPath()) for p in stage.Traverse() if p.HasAPI(UsdPhysics.Articu
 with open(str(out) + ".txt", "w") as f:
     f.write(f"urdf {urdf.relative_to(REPO)} -> {out}\nstatus {status}\n"
             f"bodies {len(bodies)}, revolute {rev}, mass {mass:.4f} kg, root {root}\n"
-            f"collision shapes per body {cols}\nangular drives set to force: {n_drive}\n")
+            f"collision shapes per body {cols}\nangular drives set to force: {n_drive}\n"
+            f"frames without inertia set to 0.1 g: {n_massless} {sorted(massless)}\n")
 print(open(str(out) + ".txt").read(), flush=True)
 os._exit(0)

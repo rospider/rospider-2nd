@@ -333,6 +333,53 @@ def _apply_body_contact(cfg):
                                        params={"sensor_cfg": SceneEntityCfg("body_ground")})
 
 
+# Underside of base_link in its own frame (base_link.STL bounds: x -0.101..0.122, y +-0.084, bottom z = -0.0015).
+BELLY = {"x": (-0.101, 0.122), "y": 0.084}
+
+
+def belly_clearance(env, sensor_name: str = "belly_scanner") -> torch.Tensor:
+    """Smallest distance [m] from the underside of the body to the terrain below it, measured along
+    the body's own z axis. Rays go straight down on a 2.5 cm grid; a hit counts when it lies under
+    the body's footprint in the body frame. Standing on flat ground it is the body height (0.068 m).
+    A step edge under a pitched body is seen to within the grid spacing."""
+    from isaaclab.utils import math as m
+    rot = getattr(m, "quat_apply_inverse", None) or m.quat_rotate_inverse
+    hits = env.scene.sensors[sensor_name].data.ray_hits_w                 # (N, R, 3)
+    a = env.scene["robot"]
+    rel = hits - a.data.root_pos_w[:, None, :]
+    q = a.data.root_quat_w[:, None, :].expand(-1, hits.shape[1], -1)
+    b = rot(q.reshape(-1, 4), rel.reshape(-1, 3)).reshape(hits.shape)
+    under = (b[..., 0] > BELLY["x"][0]) & (b[..., 0] < BELLY["x"][1]) & (b[..., 1].abs() < BELLY["y"])
+    clear = torch.where(under & torch.isfinite(b[..., 2]), -b[..., 2], torch.full_like(b[..., 2], 1.0))
+    return clear.amin(dim=1)
+
+
+def body_clearance_low(env, minimum: float) -> torch.Tensor:
+    """How far the body's underside is closer than `minimum` to the terrain, as a share of it
+    (0 at `minimum` and above, 1 at contact). Negative weight."""
+    return ((minimum - belly_clearance(env)) / minimum).clamp(0.0, 1.0)
+
+
+def _apply_body_clearance(cfg):
+    """RSP_CLEAR_W (weight, negative) and RSP_CLEAR_MIN [m, default 0.03]. Why (11/23): the body-contact
+    penalty pays only at the touch itself, 0.1-0.4 % of the time, and three rounds at -100 (f10-f12)
+    left 18 cm stairs at 20-45 % of robots touching. This term already pays as the body comes near.
+    RSP_CLEAR_SENSOR=1 adds the sensor without the reward (evaluation)."""
+    w = _f("RSP_CLEAR_W", 0.0)
+    if w == 0.0 and not os.environ.get("RSP_CLEAR_SENSOR"):
+        return
+    from isaaclab.sensors import RayCasterCfg, patterns
+    cx = (BELLY["x"][0] + BELLY["x"][1]) / 2
+    cfg.scene.belly_scanner = RayCasterCfg(
+        prim_path="{ENV_REGEX_NS}/Robot/base_link", offset=RayCasterCfg.OffsetCfg(pos=(cx, 0.0, 20.0)),
+        ray_alignment="yaw", pattern_cfg=patterns.GridPatternCfg(resolution=0.025, size=[0.25, 0.10]),
+        debug_vis=False, mesh_prim_paths=["/World/ground"])
+    cfg.scene.belly_scanner.update_period = cfg.decimation * cfg.sim.dt
+    if w != 0.0:
+        cfg.rewards.body_clearance = RewTerm(func=body_clearance_low, weight=w,
+                                             params={"minimum": _f("RSP_CLEAR_MIN", 0.03)})
+
+
 @configclass
 class RspStairsV3EnvCfg(RspStairsV2EnvCfg):
     def __post_init__(self):

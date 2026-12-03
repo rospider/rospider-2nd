@@ -1,0 +1,74 @@
+{
+ "frame": "gripper_link, mm",
+ "r_joint_on_rad": -0.6,
+ "r_joint_off_rad": -0.5,
+ "laser_axis_x": 14.0,
+ "laser_tail_z": 54.0,
+ "laser_exit_z": 144.0,
+ "laser_exit_z_in_link5": 147.5,
+ "screw_tip_on": [
+  14.0,
+  -5.7,
+  64.0
+ ],
+ "screw_tip_off": [
+  14.0,
+  -8.8,
+  64.7
+ ],
+ "screw_tip_open": [
+  14.1,
+  -35.0,
+  57.0
+ ],
+ "screw_tip_limit_closed": [
+  14.0,
+  -3.9,
+  63.4
+ ],
+ "screw_tip_limit_open": [
+  14.1,
+  -41.7,
+  48.4
+ ],
+ "screw_gap_to_pointer_at_off_mm": 2.26,
+ "screw_past_surface_at_limit_closed_mm": 2.6,
+ "screw_travel_per_0.01rad_mm": 0.31,
+ "pad_gap_mm": {
+  "on": 3.1,
+  "off": 9.1
+ },
+ "pusher_centre_line_to_servo_case_min_mm (over the whole range; the bar is 6 mm wide)": 7.0,
+ "pusher_centre_line_to_other_links_min_mm (mesh vertices; the bar is 6 mm wide)": {
+  "r_out_link": 7.3,
+  "r_in_link": 17.6,
+  "l_out_link": 18.8,
+  "l_in_link": 19.2,
+  "l_link": 22.9
+ },
+ "assumed": {
+  "laser": [
+   13.0,
+   90.0
+  ],
+  "button_from_tail": [
+   5.0,
+   15.0
+  ],
+  "press": 0.8,
+  "servo_case": {
+   "x": [
+    2.0,
+    28.7
+   ],
+   "y": [
+    -26.5,
+    26.5
+   ],
+   "z": [
+    15.0,
+    50.0
+   ]
+  }
+ }
+}

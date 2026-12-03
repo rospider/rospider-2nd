@@ -5,7 +5,7 @@
   ros2 launch rsp_bringup robot.launch.py fake:=true ...        with the stand-in instead of a robot
 
 Nothing here moves the robot: the runner starts with enabled false and the servo bridge with
-armed false (config/robot.yaml). Both have to be changed on purpose.
+armed false (the `armed` argument, default false). Both have to be changed on purpose.
 
 Arguments: namespace [rsp], params [config/robot.yaml], interfaces [config/interfaces_robot.yaml:
 our topic -> vendor topic], urdf, servo_map, policy_dir [empty = no walking nodes],
@@ -49,7 +49,8 @@ def _setup(context):
         nodes += [
             node("rsp_policy_runner", "runner", "runner", extra=paths),
             node("rsp_policy_runner", "servo_bridge", "servo_bridge", ["servo_command"],
-                 extra={"urdf": cfg("urdf"), "servo_map": cfg("servo_map"), "rate_hz": rate}),
+                 extra={"urdf": cfg("urdf"), "servo_map": cfg("servo_map"), "rate_hz": rate,
+                        "armed": cfg("armed").lower() == "true"}),
             node("rsp_odom", "leg_odom", "leg_odom", extra={"urdf": cfg("urdf"), "rate_hz": rate}),
         ]
         if cfg("front_scan").lower() == "true":
@@ -84,6 +85,7 @@ def generate_launch_description():
             description="full model with sensor frames, for robot_state_publisher when fake is true"),
         arg("servo_map", default_value=os.path.join(DESC, "config", "servos.yaml")),
         arg("policy_dir", default_value=""),
+        arg("armed", default_value="false", description="true: the servo bridge sends to the servos (robot test step)"),
         arg("front_scan", default_value="true"),
         arg("fake", default_value="false"),
         arg("fake_params", default_value=os.path.join(SHARE, "config", "fake_robot.yaml")),

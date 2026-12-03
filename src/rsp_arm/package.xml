@@ -2,10 +2,19 @@
 <package format="3">
   <name>rsp_arm</name>
   <version>0.0.1</version>
-  <description>ROSpider arm: kinematics from the URDF and following a line with the arm tip (seam-tracking imitation). Numpy only so far, no ROS node.</description>
+  <description>ROSpider arm: kinematics from the URDF and following a line with the arm tip (seam-tracking imitation). Nodes: arm (motion), seam (seam, gap, pass plan); the calculations are numpy modules.</description>
   <maintainer email="danny20049090@gmail.com">donghee</maintainer>
   <license>Proprietary (internal use)</license>
   <exec_depend>rclpy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>std_srvs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>trajectory_msgs</exec_depend>
+  <exec_depend>visualization_msgs</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>rsp_description</exec_depend>
+  <exec_depend>rsp_policy_runner</exec_depend>
   <export>
     <build_type>ament_python</build_type>
   </export>
