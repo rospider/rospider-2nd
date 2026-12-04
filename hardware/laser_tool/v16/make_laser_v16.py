@@ -829,7 +829,7 @@ out["5_fasteners"] = [
     {"where": "body -> link5 horn disc", "what": "3 x M2 x 6 (into the disc's 14 mm circle holes; 4th hole unused)", "hole": "2.4 through 2.5 mm, counterbore 4.4 from the front",
      "access": "hex key from the front, before the bracket", "unknown": "screw size and thread of the disc holes (mesh: about 1.6 mm)"},
     {"where": "body centring lip", "what": "-", "hole": f"ring {2 * (HORN5_R + 0.25):.1f} inside, 1.5 deep, round the disc", "access": "-", "unknown": "the disc's real diameter (mesh 19.0)"},
-    {"where": "cover -> body", "what": "4 x M3 x 10 self-tapping (or M3 x 10 + inserts)", "hole": "3.4 in the cover, pilot 2.5 x 5.5 in the bosses", "access": "driver from +y, before the jaw", "unknown": "-"},
+    {"where": "cover -> body", "what": "4 flat head self-tapping: top 2 x M3 x 6, bottom 2 x M3 x 8 (v16)", "hole": "3.4 in the cover, pilot 2.5 x 5.5 in the bosses", "access": "driver from +y, before the jaw", "unknown": "-"},
     {"where": "arm A -> servo horn disc", "what": "4 x M2 x 6 (disc holes dia 2.4 on a 14 mm circle, mesh)", "hole": "2.4 + counterbore 4.4 x 2 in arm A; skirt 1.2 deep round the disc",
      "access": "M2 driver from +y", "unknown": "the disc holes' thread (M2?), spline teeth (about 25)"},
     {"where": "horn disc -> spline", "what": "the horn's centre screw (as now)", "hole": "-", "access": "M2 driver from +y before the jaw (arm A has a 6.8 hole over it)", "unknown": "-"},

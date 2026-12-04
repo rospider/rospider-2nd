@@ -382,7 +382,7 @@
   },
   {
    "where": "cover -> body",
-   "what": "4 x M3 x 10 self-tapping (or M3 x 10 + inserts)",
+   "what": "4 flat head self-tapping: top 2 x M3 x 6, bottom 2 x M3 x 8 (v16)",
    "hole": "3.4 in the cover, pilot 2.5 x 5.5 in the bosses",
    "access": "driver from +y, before the jaw",
    "unknown": "-"
