@@ -383,7 +383,7 @@
   {
    "where": "cover -> body",
    "what": "4 flat head self-tapping: top 2 x M3 x 6, bottom 2 x M3 x 8 (v16)",
-   "hole": "3.4 in the cover, pilot 2.5 x 5.5 in the bosses",
+   "hole": "3.4 in the cover; pilot dia 2.5 in the bosses, top 4.5 deep, bottom 6.0 deep",
    "access": "driver from +y, before the jaw",
    "unknown": "-"
   },
