@@ -1,6 +1,6 @@
 {
  "all_ok": true,
- "n": 66,
+ "n": 67,
  "holes": [
   {
    "part": "body",
@@ -461,9 +461,17 @@
   {
    "part": "bush",
    "hole": "M2 bore",
-   "size": "dia 2.4",
+   "size": "dia 2.8",
    "open (0 = open)": 0.0,
-   "material round it (> 0)": 42.19,
+   "material round it (> 0)": 46.751,
+   "ok": true
+  },
+  {
+   "part": "bush",
+   "hole": "bush wall round the M2 bore",
+   "size": "1.0 mm wall all round",
+   "open (0 = open)": "-",
+   "material round it (> 0)": 1.0,
    "ok": true
   },
   {

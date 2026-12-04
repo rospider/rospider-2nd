@@ -501,7 +501,9 @@ jaw = arm_A + bar
 # keep the jaw off the cover screw heads and the body: nothing inside the body's y range except the bar
 # ======================================================================= 4. pivot bush
 bush = cyl("y", SHAFT, 2.5, (B_Y[0] - 0.2, Y_WALL[0]))                   # clamped to the wall by the screw; B turns on it
-bush -= cyl("y", SHAFT, 1.2, (B_Y[0] - 2, Y_WALL[0] + 1))                  # M2
+# M2 bore dia 2.8 (v16, user 12/04: the M2 went in hard through the printed dia 2.4; a small round hole prints small)
+BUSH_BORE_R = 1.4
+bush -= cyl("y", SHAFT, BUSH_BORE_R, (B_Y[0] - 2, Y_WALL[0] + 1), SEG)
 
 # printed press nub, part of the jaw, at ON: dome tip at the press point, stem along the tip's direction of motion
 def _rot_z_to(a):

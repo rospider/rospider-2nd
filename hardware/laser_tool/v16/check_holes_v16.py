@@ -117,7 +117,8 @@ hole("arm_b", "pivot (rides on the bush)", "y", SH, 2.7, (B_Y[0] + 0.1, B_Y[1] -
 for i, (x, z) in enumerate(g("B_SCREWS")):
     hole("arm_b", f"screw to the bar #{i + 1}", "y", (x, 0, z), 1.7, (B_Y[0] + 0.1, B_Y[1] - 0.1), "dia 3.4", off=True)
 # ---- bush
-hole("bush", "M2 bore", "y", SH, 1.2, (B_Y[0] - 0.1, Y_WALL[0] - 0.1), "dia 2.4", ring=True)
+hole("bush", "M2 bore", "y", SH, g("BUSH_BORE_R"), (B_Y[0] - 0.1, Y_WALL[0] - 0.1), "dia 2.8", ring=True)
+wall("bush", "bush wall round the M2 bore", SH, g("BUSH_BORE_R"), 1.0, (B_Y[0] - 0.1, Y_WALL[0] - 0.1))
 # ---- bracket
 for i, (x, z) in enumerate(g("BOLTS")):
     hole("bracket", f"spine bolt #{i + 1}", "y", (x, 0, z), 1.7, (-4.4, 4.4), "dia 3.4")
