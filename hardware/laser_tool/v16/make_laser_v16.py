@@ -3,13 +3,13 @@
 more material round the cover screws (the bottom ones would break through).
 
 User (12/04, picture of the two hex pockets on the -y cheek's outer face): put the nuts inside; then (a sketch
-on the cut through the bolt, rejecting a slot from the top) put them in from the side, the outer face closed.
+on the cut through the bolt, rejecting a slot from the top) put them in from the side; the nut does not show outside.
 Each nut sits in a hex pocket 5.8 AF (nut 5.5 + 0.3) x 2.7 deep (nut 2.4 + 0.3) in the cheek's inner face (the
 face toward the spine), pushed in sideways before the bracket goes in; the spine then covers the pocket. The
-bolt hole in the -y cheek is blind: it stops 1 mm short of the outer face, which stays closed. The -y cheek is
+bolt hole goes on through the 1 mm outer wall (user, 12/04: "make a hole here"; first drawn blind). The -y cheek is
 5.0 thick (was 4.0, outward). Tightened, the nut is pulled onto the spine's face and clamps the spine to the +y
 cheek; the pocket only keeps the nut from turning. Bolts M3 x 16 (were x 18): from the head on the +y face the
-end reaches 0.45 mm past the nut and stays 1.3 mm inside the blind hole.
+end reaches 0.45 mm past the nut and stays 2.3 mm short of the outer face (an M3 x 18 would too, 0.3 mm).
 
 v15 (kept): v14 after the user's first print and fit (12/04).
 
@@ -265,10 +265,10 @@ Z_FW = (S_Z[1] + FIT, S_Z[1] + FIT + 2.5)       # front wall
 X_UP = -20.0                         # top of the back plate (= top of the channel roof)
 CH_Z = (BP_UP, 32.0)                 # channel for the spine, from the back plate forward
 CH_IN_Y, CH_T, ROOF_X = 4.65, 4.0, (-20.0, -17.15)
-CH_T_N = 5.0                                 # v16: the -y cheek, thicker: the nut pocket on its inner face, blind bolt hole
+CH_T_N = 5.0                                 # v16: the -y cheek, thicker: the nut pocket on its inner face
 NUT_DEPTH = 2.4 + 0.3                        # M3 nut 2.4 thick + 0.3, from the inner face outward
 NUT_AF = 5.5 + 0.3                           # across flats + 0.3
-BOLT_END = -(CH_IN_Y + CH_T_N) + 1.0         # blind bolt hole ends here: 1 mm of outer wall stays closed
+BOLT_END = -(CH_IN_Y + CH_T_N) - 1.0         # v16 (user, 12/04): the bolt hole goes through the outer wall too
 BOLT_L = 16.0                                # M3 x 16
 BOLTS = ((-12.2, 12.5), (-12.2, 26.5))     # (x, z) of the 2 sideways M3 x 18 bolts
 CRADLE_GAP = 0.3
@@ -453,7 +453,7 @@ for (x, y) in WRIST_SCREWS:
     body -= cyl("z", (x, y), 2.2, (2.5, BP_UP + 1.0))                      # head counterbore dia 4.4 from 2.5
 body -= cyl("z", (0, 0), 3.5, (-2.0, BP_UP + 1.0))                         # link5 horn's own centre screw head
 for (x, z) in BOLTS:
-    body -= cyl("y", (x, 0, z), 1.7, (BOLT_END, CH_IN_Y + CH_T + 1))                       # M3 clearance, blind in the -y cheek
+    body -= cyl("y", (x, 0, z), 1.7, (BOLT_END, CH_IN_Y + CH_T + 1))                       # M3 clearance, through both cheeks
     # nut (v16): hex pocket in the -y cheek's INNER face, open toward the spine; the outer face stays closed
     body -= hexprism("y", (x, 0, z), (-CH_IN_Y - NUT_DEPTH, -CH_IN_Y + 0.5), NUT_AF)
 for (x, z) in COVER_SCREWS:
@@ -761,12 +761,12 @@ for q5 in (0.0, 0.5, -0.5, 1.0, -1.0):
     if q5 == 0.0 and max(blt[f"{q5:+.1f}"]) == 0:
         break
 asm["R3 2 bolts M3 x 16 (" + M3 + ") from +y into the nuts in the -y cheek, by wrist roll q5"] = blt
-# the bolt: shank from under the head (+y face) over BOLT_L; it must pass the nut (nut on the spine's face) and end in the blind hole
+# the bolt: shank from under the head (+y face) over BOLT_L; it must pass the nut (nut on the spine's face) and end inside the -y cheek
 y_head = CH_IN_Y + CH_T
 y_end = y_head - BOLT_L
 y_nut_far = -4.5 - 2.4                       # nut pulled onto the spine (spine face at -4.5)
-asm["R3 M3 x 16 end vs the nut's far face / the blind hole's end (both > 0 = through the nut, inside the hole) [mm]"] = [
-    round(y_nut_far - y_end, 2), round(y_end - BOLT_END, 2)]
+asm["R3 M3 x 16 end: past the nut's far face / short of the -y outer face (both > 0) [mm]"] = [
+    round(y_nut_far - y_end, 2), round(y_end + (CH_IN_Y + CH_T_N), 2)]
 asm["charging = R3 backwards"] = "same paths"
 out["2_assembly_overlap_mm3 (0 = the step can be done; tools include the handle)"] = asm
 
@@ -836,7 +836,7 @@ out["5_fasteners"] = [
     {"where": "arm B -> bar end", "what": "2 x M3 x 10 self-tapping", "hole": "3.4 in arm B, pilot 2.5 x 8 in the bar", "access": "driver from -y", "unknown": "-"},
     {"where": "press nub", "what": "printed on the jaw (no screw)", "hole": "-", "access": "-", "unknown": "button place (pick the jaw file), button travel (set by the ON pulses)"},
     {"where": "irc clamp ring", "what": "2 x M3 + nuts in the irc ears (unchanged)", "hole": "irc", "access": "driver along y from either side", "unknown": "-"},
-    {"where": "bracket spine -> body channel", "what": "2 x M3 x 16 + 2 M3 nuts", "hole": "3.4 through the +y cheek and the spine, blind in the 5.0 mm -y cheek (outer face closed); hex pocket 5.8 x 2.7 in the -y cheek's inner face",
+    {"where": "bracket spine -> body channel", "what": "2 x M3 x 16 + 2 M3 nuts", "hole": "3.4 through the +y cheek, the spine and the 5.0 mm -y cheek; hex pocket 5.8 x 2.7 in the -y cheek's inner face",
      "access": "nuts pushed into the inner pockets before the bracket; driver from +y", "unknown": "-"},
 ]
 out["5_cable"] = {"exits": "windows in the bottom wall and the -y wall at the rear (connector place unknown)",

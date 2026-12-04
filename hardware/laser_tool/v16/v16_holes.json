@@ -1,6 +1,6 @@
 {
  "all_ok": true,
- "n": 68,
+ "n": 66,
  "holes": [
   {
    "part": "body",
@@ -68,10 +68,10 @@
   },
   {
    "part": "body",
-   "hole": "bracket bolt #1, -y cheek blind hole",
-   "size": "dia 3.4, blind",
+   "hole": "bracket bolt #1, -y cheek outer wall (through)",
+   "size": "dia 3.4, through",
    "open (0 = open)": 0.0,
-   "material round it (> 0)": 11.337,
+   "material round it (> 0)": 21.643,
    "ok": true
   },
   {
@@ -79,14 +79,6 @@
    "hole": "bracket bolt #1 nut pocket (inner face)",
    "size": "M3 hex 5.8 AF x 2.7",
    "open (0 = open)": 0.0,
-   "material round it (> 0)": "-",
-   "ok": true
-  },
-  {
-   "part": "body",
-   "hole": "bracket bolt #1: outer face closed",
-   "size": "1 mm wall",
-   "open (0 = open)": 5.639,
    "material round it (> 0)": "-",
    "ok": true
   },
@@ -100,10 +92,10 @@
   },
   {
    "part": "body",
-   "hole": "bracket bolt #2, -y cheek blind hole",
-   "size": "dia 3.4, blind",
+   "hole": "bracket bolt #2, -y cheek outer wall (through)",
+   "size": "dia 3.4, through",
    "open (0 = open)": 0.0,
-   "material round it (> 0)": 11.337,
+   "material round it (> 0)": 21.643,
    "ok": true
   },
   {
@@ -111,14 +103,6 @@
    "hole": "bracket bolt #2 nut pocket (inner face)",
    "size": "M3 hex 5.8 AF x 2.7",
    "open (0 = open)": 0.0,
-   "material round it (> 0)": "-",
-   "ok": true
-  },
-  {
-   "part": "body",
-   "hole": "bracket bolt #2: outer face closed",
-   "size": "1 mm wall",
-   "open (0 = open)": 5.639,
    "material round it (> 0)": "-",
    "ok": true
   },

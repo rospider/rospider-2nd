@@ -70,13 +70,8 @@ CH = g("CH_IN_Y") + g("CH_T")
 CHN = g("CH_IN_Y") + g("CH_T_N")
 for i, (x, z) in enumerate(g("BOLTS")):
     hole("body", f"bracket bolt #{i + 1}, +y cheek", "y", (x, 0, z), 1.7, (g("CH_IN_Y") + 0.1, CH - 0.1), "dia 3.4")
-    hole("body", f"bracket bolt #{i + 1}, -y cheek blind hole", "y", (x, 0, z), 1.7, (g("BOLT_END") + 0.1, -g("CH_IN_Y") - g("NUT_DEPTH") - 0.1), "dia 3.4, blind")
+    hole("body", f"bracket bolt #{i + 1}, -y cheek outer wall (through)", "y", (x, 0, z), 1.7, (-CHN + 0.1, -g("CH_IN_Y") - g("NUT_DEPTH") - 0.1), "dia 3.4, through")
     hole("body", f"bracket bolt #{i + 1} nut pocket (inner face)", "y", (x, 0, z), 2.9, (-g("CH_IN_Y") - g("NUT_DEPTH") + 0.1, -g("CH_IN_Y") - 0.1), "M3 hex 5.8 AF x 2.7", ring=False)
-    # the outer face is closed: a probe in the outer 1 mm over the bolt must meet material (overlap > 0)
-    pr = cyl("y", (x, 0, z), 1.5, (-CHN + 0.1, g("BOLT_END") - 0.1), 48)
-    o = vol(pr, parts["body"])
-    rows.append({"part": "body", "hole": f"bracket bolt #{i + 1}: outer face closed", "size": "1 mm wall", "open (0 = open)": o,
-                 "material round it (> 0)": "-", "ok": o > 0.5})
 for i, (x, z) in enumerate(g("COVER_SCREWS")):
     hole("body", f"cover screw pilot #{i + 1}", "y", (x, 0, z), 1.25, (Y_COV[0] - g("CS_PILOT")["top" if x < 10 else "bottom"] + 0.2, Y_COV[0] - 0.1), "dia 2.5 (M3 self-tapping)")
 hole("body", "pivot M2 through the -y wall (servo's brass insert)", "y", SH, 1.2, (Y_WALL[0] + 0.1, Y_WALL[1] - 0.1), "dia 2.4 through")
