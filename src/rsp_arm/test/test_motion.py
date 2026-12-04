@@ -20,3 +20,28 @@ def test_resample_keeps_the_end():
     Q = resample([0.0, 0.33, 1.01], np.array([[0.0], [1.0], [2.0]]), 10.0)
     assert np.isclose(Q[0, 0], 0.0) and np.isclose(Q[-1, 0], 2.0)
     assert len(Q) == 12
+
+
+def test_lead_index_holds_the_last_row():
+    from rsp_arm.motion import lead_index
+    assert [lead_index(i, 4, 6) for i in range(6)] == [4, 5, 5, 5, 5, 5]
+    assert [lead_index(i, 0, 3) for i in range(3)] == [0, 1, 2]
+
+
+def test_lattice_puts_the_tip_nearer_than_rounding_each_joint():
+    import math
+    from pathlib import Path
+
+    from rsp_arm.kinematics import Arm
+    from rsp_arm.motion import lattice_pulses
+    urdf = Path(__file__).resolve().parents[2] / "rsp_description" / "urdf" / "rospider.urdf"
+    arm = Arm(urdf, tool=(0.014, 0.0, 0.127))
+    pulse = math.radians(240) / 1000
+    rng = np.random.default_rng(0)
+    Q = np.array([[rng.uniform(-0.3, 0.3), rng.uniform(-0.9, -0.4), rng.uniform(-1.6, -1.2), rng.uniform(-0.4, -0.2), 0.0]
+                  for _ in range(40)])
+    L = lattice_pulses(arm, Q, pulse)
+    assert np.allclose(L, np.round(L))                                  # whole pulses
+    assert np.abs(L - Q / pulse).max() <= 1.0 + 1e-9                    # each joint within one pulse
+    err = lambda P: np.mean([np.linalg.norm(arm.pose(p * pulse)[:3] - arm.pose(q)[:3]) for p, q in zip(P, Q)])  # noqa: E731
+    assert err(L) < 0.8 * err(np.round(Q / pulse))          # 0.47 vs 0.72 mm on these 40 poses (12/03)

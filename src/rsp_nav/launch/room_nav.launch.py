@@ -6,6 +6,10 @@
   sim_bridge   simulator packets -> scan_raw, imu, joint_states, gait_phase; /cmd_vel -> simulator
   scan_level, leg_odom                            as in rsp_bringup room_slam.launch.py
   nav_stack.launch.py   EKF, slam_toolbox or map_server + AMCL, Nav2: the same file the robot uses
+  arm_cam:=true (site, sim_live.py with RSP_ARM_CAM=1; site-plan.md S4): sim_camera (arm camera frames
+               over TCP -> depth_cam/...) and rsp_arm's marker node (ArUco -> weld_zone/stand in odom)
+  weld:=true (with arm_cam; site-plan.md S6): rsp_arm's arm and seam nodes on the simulated arm
+               (rsp/arm/..., joint_states = the simulator's arm angles), tool `tool` m along link5
   visit_places goes through config/places_room.yaml and writes <out>_places.csv, <out>_trace.csv;
                the launch ends when it is done (visit:=false: Nav2 waits for goals from outside)
 """
@@ -45,8 +49,30 @@ def _setup(context):
              parameters=[{"urdf": os.path.join(DESC, "urdf", "rospider_walk.urdf"), "rate_hz": 18.18, "publish_tf": True}, sim]),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(NAV, "launch", "nav_stack.launch.py")),
-            launch_arguments={"use_sim_time": "true", "map": saved_map, "slam_extra": cfg("slam_extra"), "ns": ns}.items()),
+            launch_arguments={"use_sim_time": "true", "map": saved_map, "slam_extra": cfg("slam_extra"), "ns": ns,
+                              "ekf_imu_yaw": cfg("ekf_imu_yaw")}.items()),
     ]
+    if cfg("arm_cam").lower() == "true":
+        nodes += [
+            Node(package="rsp_sim_io", executable="sim_camera", name="sim_camera", namespace=ns, output="screen"),
+            Node(package="rsp_arm", executable="marker", name="marker", namespace=ns, output="screen",
+                 parameters=[{"urdf": os.path.join(DESC, "urdf", "rospider.urdf"), "frame": "odom"}, sim]),
+        ]
+    if cfg("weld").lower() == "true":
+        ARM = get_package_share_directory("rsp_arm")
+        files = {"urdf": os.path.join(DESC, "urdf", "rospider.urdf"), "servo_map": os.path.join(DESC, "config", "servos_arm.yaml"),
+                 "tool": [float(v) for v in cfg("tool").split(",")]}
+        arm_yaml = os.path.join(ARM, "config", "arm.yaml")
+        nodes += [
+            Node(package="rsp_arm", executable="arm", name="arm", namespace=f"{ns}/arm", output="screen",
+                 parameters=[arm_yaml, files, {"lead_s": 0.0}, sim], remappings=[("joint_states", f"/{ns}/arm_joint_states")]),
+            Node(package="rsp_arm", executable="seam", name="seam", namespace=f"{ns}/arm", output="screen",
+                 parameters=[arm_yaml, files, {"detector": cfg("detector"), "yolo_model": cfg("yolo_model")}, sim],
+                 remappings=[("joint_states", f"/{ns}/arm_joint_states"), ("depth", f"/{ns}/depth_cam/depth/image_raw"),
+                             ("camera_info", f"/{ns}/depth_cam/depth/camera_info"), ("image", f"/{ns}/depth_cam/rgb/image_raw")],
+                 # onnxruntime is not in the ROS image: installed next to the project (site-plan.md S5)
+                 additional_env={"PYTHONPATH": "/home/dev/rospider/data/pydeps_ros:" + os.environ.get("PYTHONPATH", "")}),
+        ]
     if cfg("visit").lower() == "true":
         visit = Node(package="rsp_nav", executable="visit_places", name="visit_places", namespace=ns, output="screen",
                      parameters=[os.path.join(NAV, "config", cfg("places")),
@@ -73,5 +99,13 @@ def generate_launch_description():
         arg("real", default_value="false", description="true with sim_live.py --real"),
         arg("truth", default_value="true", description="false: as on the robot, the first pose is the place `start`, not the true pose"),
         arg("start", default_value="home"),
+        arg("ekf_imu_yaw", default_value="true", description="the simulator's modelled IMU yaw into the EKF (rsp_odom/config/ekf_imu_yaw.yaml)"),
+        arg("arm_cam", default_value="false", description="true: the simulator's arm camera and the ArUco node"),
+        arg("weld", default_value="false", description="true: rsp_arm's arm and seam nodes (needs arm_cam)"),
+        arg("detector", default_value="depth", description="weld: the seam node's detector, depth | yolo | both"),
+        arg("yolo_model", default_value="/home/dev/rospider/data/outputs/weld/yolo/seam_site1/weights/best.onnx"),
+        arg("tool", default_value="0.014,0,0.1271", description="weld: the tool tip in end_effector_link's frame [m] (sim_live "
+            "RSP_TOOL). Default: the laser tool, its spot 50 mm past the exit (final-plan 8.5); the site's working place "
+            "0.36 m before the seam is set for it (a 46 mm rod reaches only to about 0.33 m)"),
         OpaqueFunction(function=_setup),
     ])

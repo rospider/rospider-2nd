@@ -46,7 +46,8 @@ def _setup(context):
         ]
     return [
         Node(package="robot_localization", executable="ekf_node", name="ekf_filter_node", output="screen",
-             parameters=[os.path.join(ODOM, "config", "ekf.yaml"), sim],
+             parameters=[os.path.join(ODOM, "config", "ekf.yaml"),
+                         *([os.path.join(ODOM, "config", "ekf_imu_yaw.yaml")] if cfg("ekf_imu_yaw").lower() == "true" else []), sim],
              remappings=[("/leg_odom", f"/{ns}/leg_odom"), ("/imu", f"/{ns}/imu")]),
         *localization,
         Node(package="nav2_controller", executable="controller_server", output="screen", parameters=[nav_yaml, sim], remappings=cmd),
@@ -68,6 +69,7 @@ def generate_launch_description():
         arg("slam_extra", default_value="", description="a file in rsp_nav/config with more slam_toolbox parameters"),
         arg("nav_params", default_value=os.path.join(NAV, "config", "nav2_room.yaml")),
         arg("ns", default_value="rsp"),
+        arg("ekf_imu_yaw", default_value="false", description="true: rsp_odom/config/ekf_imu_yaw.yaml on top (simulator only)"),
         arg("cmd_vel", default_value="/cmd_vel"),
         OpaqueFunction(function=_setup),
     ])

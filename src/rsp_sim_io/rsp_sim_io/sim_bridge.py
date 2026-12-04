@@ -10,6 +10,11 @@ velocity command back. Topics are the ones of room_replay, so the same stack run
            cmd_vel (geometry_msgs/Twist): the command the simulator applied in that tick
            truth (nav_msgs/Odometry, frame `truth`: position relative to the simulator's env
            origin; no TF), TF base_link -> lidar_frame (static)
+  arm      (the site model, site-plan.md S4) arm_joint_states (sensor_msgs/JointState joint1..5, the
+           simulated arm's angles, every tick); arm_targets_topic [arm/joint_targets] (the arm node's
+           targets) is sent on to the simulator as it comes
+  weld     (site-plan.md S6) weld/arc and leg_hold (std_msgs/Bool) are sent to the simulator (RSPW, one
+           byte: bit 0 arc, bit 1 legs hold the stance) when they change and every 0.5 s
   input    `cmd_topic` [/cmd_vel] (geometry_msgs/Twist), limited to `limits` and sent on at 20 Hz.
            A command older than `cmd_timeout` [0.5 s] is sent as zero.
   on exit  sends the stop flag: the simulator writes its files and ends (`stop_sim: true`).
@@ -38,7 +43,7 @@ from rclpy.time import Time
 from rosgraph_msgs.msg import Clock
 from rclpy.node import Node
 from sensor_msgs.msg import Imu, JointState, LaserScan
-from std_msgs.msg import Float32
+from std_msgs.msg import Bool, Float32
 from tf2_ros import StaticTransformBroadcaster
 
 
@@ -58,6 +63,7 @@ class SimBridge(Node):
         p("limits", [-0.10, 0.18, 0.08, 0.5])
         p("dead", [0.02, 0.05])
         p("stop_sim", True)
+        p("arm_targets_topic", "arm/joint_targets")
         g = lambda n: self.get_parameter(n).value  # noqa: E731
         self.rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.rx.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -82,6 +88,12 @@ class SimBridge(Node):
         self.pub_truth = self.create_publisher(Odometry, "truth", 10)
         self.tf_static = StaticTransformBroadcaster(self)
         self.create_subscription(Twist, g("cmd_topic"), self._cmd, 10)
+        self.pub_arm = self.create_publisher(JointState, "arm_joint_states", 20)
+        self.create_subscription(JointState, g("arm_targets_topic"), self._arm_targets, 10)
+        self.weld_flags = 0
+        self.create_subscription(Bool, "weld/arc", lambda m: self._weld_flag(1, m.data), 10)
+        self.create_subscription(Bool, "leg_hold", lambda m: self._weld_flag(2, m.data), 10)
+        self.create_timer(0.5, self._send_weld)
         self.pub_clock = self.create_publisher(Clock, "/clock", 10)
         self.create_timer(0.005, self._receive)
         self.create_timer(0.05, self._send)
@@ -94,6 +106,24 @@ class SimBridge(Node):
         if abs(v[0]) < self.dead[0] and abs(v[1]) < self.dead[0] and abs(v[2]) < self.dead[1]:
             v = (0.0, 0.0, 0.0)
         self.cmd, self.cmd_time = v, time.monotonic()
+
+    def _arm_targets(self, m: JointState):
+        names = (self.info or {}).get("arm_names") or []
+        if not names:
+            return
+        given = dict(zip(m.name, m.position))
+        if not all(n in given for n in names):
+            return
+        self.tx.sendto(b"RSPA" + struct.pack(f"<{len(names)}f", *(float(given[n]) for n in names)), self.dest)
+
+    def _weld_flag(self, bit: int, on: bool):
+        new = (self.weld_flags | bit) if on else (self.weld_flags & ~bit)
+        if new != self.weld_flags:
+            self.weld_flags = new
+            self._send_weld()
+
+    def _send_weld(self):
+        self.tx.sendto(b"RSPW" + bytes([self.weld_flags]), self.dest)
 
     def _send(self, flag: int = 0):
         v = self.cmd
@@ -134,6 +164,13 @@ class SimBridge(Node):
                 self._tick(data)
             elif data[:4] == b"RSPS" and self.info is not None and self.t_tick is not None:
                 self._scan(data)
+            elif data[:4] == b"RSPJ" and self.info is not None and self.info.get("arm_names"):
+                k, t_sim = struct.unpack("<Id", data[4:16])
+                js = JointState()
+                js.header.stamp = Time(seconds=T0 + t_sim + float(self.info["dt"])).to_msg()   # the tick's end, as RSP1 and the camera
+                js.name = list(self.info["arm_names"])
+                js.position = [float(q) for q in np.frombuffer(data[16:], dtype=np.float32)]
+                self.pub_arm.publish(js)
 
     def _stamp(self, age: float):
         return (self.t_tick - Duration(nanoseconds=int(max(age, 0.0) * 1e9))).to_msg()
@@ -164,6 +201,10 @@ class SimBridge(Node):
             imu.header.stamp, imu.header.frame_id = self._stamp(float(smp[0])), "base_link"
             imu.orientation.w, imu.orientation.x, imu.orientation.y, imu.orientation.z = w, x, y, z
             imu.angular_velocity.x, imu.angular_velocity.y, imu.angular_velocity.z = (float(q) for q in smp[1:4])
+            # not zero (an all-zero covariance tells the EKF the orientation is exact): roll and pitch from
+            # gravity (0.6 deg), yaw from the filter's integrated gyro (3 deg); gyro 0.001 rad/s (11/17 measurement)
+            imu.orientation_covariance = [1e-4, 0.0, 0.0, 0.0, 1e-4, 0.0, 0.0, 0.0, 2.5e-3]
+            imu.angular_velocity_covariance = [1e-6, 0.0, 0.0, 0.0, 1e-6, 0.0, 0.0, 0.0, 1e-6]
             self.pub_imu.publish(imu)
         js = JointState()
         js.header.stamp, js.name = stamp, self.info["joint_names"]

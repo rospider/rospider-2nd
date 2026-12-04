@@ -4,6 +4,9 @@
   ros__parameters:
     rate: 20.0
     max_speed: 0.4             # rad/s of the farthest joint; the arm swings the camera and the tool
+    lattice: true              # a pass's pulses chosen for the tool tip, not per joint (board-plan.md 10)
+    tool: [0.0, 0.0, 0.0]      # the same as seam.tool below (the lattice needs the tip)
+    # lead_s comes from arm.launch.py's argument (it also sets the servo bridge's move time)
     # named poses, joint1..joint5 [rad] (pulse = 500 + angle / 0.004189, direction +1 not checked)
     poses:
       walk: [0.0, 1.2985, -1.3404, -1.4661, 0.0]       # hardware.yaml arm_walk_pulses (500 810 180 150 500)
@@ -33,5 +36,5 @@
     rate_hz: 20.0
     limit_factor: 0.95
     max_pulse_step: 0
-    duration: 0.0
+    # duration: set by arm.launch.py from lead_s
     start_s: 2.0

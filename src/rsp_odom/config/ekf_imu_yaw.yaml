@@ -1,0 +1,13 @@
+# Override on top of ekf.yaml, SIMULATION ONLY for now (docs/design/site-plan.md S3):
+# the EKF also takes the IMU's yaw (relative to its first message), not only the yaw rate.
+# Why only in the simulator: the simulated gyro reads 1.6-4.5 % short (cause not found), so
+# integrating the rate drifts ~9 deg/min; the simulated IMU's yaw is a MODEL of an IMU filter
+# (true yaw + a bias per run + random walk, sim_live.py), which is close to the truth. Results with
+# this file are "with a modelled heading", not proof of the robot's heading.
+# On the robot: without a magnetometer the filter's yaw is its integrated gyro, so this adds nothing
+# but the stairs' pitch effect, and counts the gyro twice (ekf.yaml header). Not to be turned on
+# there before a walking recording has been replayed with it.
+ekf_filter_node:
+  ros__parameters:
+    imu0_config:  [false, false, false, false, false, true, false, false, false, false, false, true, false, false, false]
+    imu0_relative: true

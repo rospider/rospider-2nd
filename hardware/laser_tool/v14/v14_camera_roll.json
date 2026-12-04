@@ -1,0 +1,34 @@
+{
+ "-1.7": {
+  "hidden_pct": 9.2,
+  "spot_50mm_in_view_and_not_hidden": true
+ },
+ "-1.0": {
+  "hidden_pct": 2.7,
+  "spot_50mm_in_view_and_not_hidden": true
+ },
+ "-0.5": {
+  "hidden_pct": 2.5,
+  "spot_50mm_in_view_and_not_hidden": true
+ },
+ "+0.0": {
+  "hidden_pct": 2.1,
+  "spot_50mm_in_view_and_not_hidden": true
+ },
+ "+0.5": {
+  "hidden_pct": 2.5,
+  "spot_50mm_in_view_and_not_hidden": true
+ },
+ "+1.0": {
+  "hidden_pct": 2.6,
+  "spot_50mm_in_view_and_not_hidden": true
+ },
+ "+1.5": {
+  "hidden_pct": 3.3,
+  "spot_50mm_in_view_and_not_hidden": true
+ },
+ "+2.0": {
+  "hidden_pct": 10.5,
+  "spot_50mm_in_view_and_not_hidden": true
+ }
+}

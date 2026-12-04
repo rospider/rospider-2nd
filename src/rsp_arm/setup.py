@@ -16,5 +16,6 @@ setup(
     ],
     install_requires=["setuptools"],
     zip_safe=True,
-    entry_points={"console_scripts": ["arm = rsp_arm.arm_node:main", "seam = rsp_arm.seam_node:main"]},
+    entry_points={"console_scripts": ["arm = rsp_arm.arm_node:main", "seam = rsp_arm.seam_node:main",
+                                      "marker = rsp_arm.marker_node:main"]},
 )

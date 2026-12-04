@@ -78,7 +78,7 @@ def _setup(context):
         ARM = get_package_share_directory("rsp_arm")
         out.append(IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(ARM, "launch", "arm.launch.py")),
-            launch_arguments={"namespace": f"{ns}/arm", "armed": cfg("arm_armed")}.items()))
+            launch_arguments={"namespace": f"{ns}/arm", "armed": cfg("arm_armed"), "lead_s": cfg("arm_lead_s")}.items()))
     # each included file in a scope of its own: robot.launch.py declares `urdf` (the walking
     # model) and `params`, which otherwise reach arm.launch.py's arguments of the same name
     # (found 2026-12-03: the seam node got the walking URDF without the arm camera's frame)
@@ -100,6 +100,7 @@ def generate_launch_description():
         arg("out", default_value="/tmp/robot_nav"),
         arg("arm", default_value="false"),
         arg("arm_armed", default_value="false"),
+        arg("arm_lead_s", default_value="0.0", description="arm targets sent ahead by this, as the move time (board-plan.md 10)"),
         arg("fake", default_value="false", description="true: the stand-in robot instead of the vendor drivers"),
         OpaqueFunction(function=_setup),
     ])

@@ -12,6 +12,9 @@ Outputs (urdf/):
   rospider_walk.urdf  Simulation and training model: arm and gripper fixed in the walking
                       pose; everything rigidly attached to the body merged into base_link
                       (root); foot bodies end_* kept separate for contact sensing.
+  rospider_site.urdf  Construction-site simulation model (docs/design/site-plan.md): as the
+                      walking model, but the arm joints joint1..joint5 stay movable; only the
+                      gripper is fixed (its fingers come off for the laser tool). Same masses.
 
 Corrections to the official description (details: docs/issues/urdf-audit.md):
   1. end_RM foot origin (the only leg whose foot frame is off the tibia tip).
@@ -347,6 +350,29 @@ def build_walk(reference, hw):
     return root, angles
 
 
+def build_site(reference, hw):
+    """the walking model with the arm free: gripper fixed in its walking pose, joint1..5 revolute"""
+    root = copy.deepcopy(reference)
+    m = Model(root)
+    root.remove(m.joints['base_joint'])
+    root.remove(m.links['base_footprint'])
+    angles = {n: (p - 500) * PULSE_RAD for n, p in hw['arm_walk_pulses'].items()}
+    for joint in list(root.findall('joint')):
+        name = joint.get('name')
+        mimic = joint.find('mimic')
+        if name == 'r_joint':
+            fix_joint(joint, angles[name])
+        elif mimic is not None:
+            fix_joint(joint, float(mimic.get('multiplier', 1)) * angles[mimic.get('joint')])
+    while True:
+        fixed = [j for j in root.findall('joint') if j.get('type') == 'fixed'
+                 and j.find('child').get('link') not in FEET]
+        if not fixed:
+            break
+        merge_into_parent(m, fixed[0])
+    return root
+
+
 # ── 4. checks and output ──────────────────────────────────────────────────
 def foot_heights(root, stance):
     m = Model(root)
@@ -391,8 +417,9 @@ def main():
     cad_total = total_mass(reference)
     rest = build_reference(reference, hw)
     walk, angles = build_walk(reference, hw)
+    site = build_site(reference, hw)
 
-    for name, root in (('reference', reference), ('walk', walk)):
+    for name, root in (('reference', reference), ('walk', walk), ('site', site)):
         total = total_mass(root)
         assert abs(total - hw['total_mass']) < 1e-6, (name, total)
     zs = foot_heights(walk, hw['stance'])
@@ -400,6 +427,9 @@ def main():
     src = f'{OFFICIAL_REPO} @ {commit}, built by src/rsp_description/scripts/build_models.py. Do not edit.'
     write(reference, PKG / 'urdf/rospider.urdf', f'Reference model from {src}')
     write(walk, PKG / 'urdf/rospider_walk.urdf', f'Walking model (arm fixed) from {src}')
+    write(site, PKG / 'urdf/rospider_site.urdf', f'Site model (arm free, gripper fixed) from {src}')
+    print(f'site model: {len(site.findall("link"))} bodies, revolute: '
+          + ' '.join(j.get('name') for j in site.findall('joint') if j.get('type') == 'revolute'))
 
     print(f'official {OFFICIAL_REPO} @ {commit}: CAD total {cad_total:.4f} kg')
     print(f'total {hw["total_mass"]:.3f} kg; unmeasured rest in base_link {rest * 1000:.0f} g')

@@ -81,7 +81,8 @@ parser.add_argument("--port_in", type=int, default=47002)
 AppLauncher.add_app_launcher_args(parser)
 args, _ = parser.parse_known_args()
 args.headless = True
-if args.video:
+ARM_CAM = os.environ.get("RSP_ARM_CAM") == "1"       # site-plan.md S4: arm camera to ROS over TCP, arm targets from ROS
+if args.video or ARM_CAM:
     args.enable_cameras = True
 app = AppLauncher(args).app
 
@@ -96,9 +97,15 @@ import rsp_rl.tasks  # noqa: E402,F401
 from isaaclab.utils.math import quat_apply  # noqa: E402
 from isaaclab_tasks.utils import parse_env_cfg  # noqa: E402
 from rsp_rl.tasks import room  # noqa: E402
+SITE_SCENE = os.environ.get("RSP_SCENE") == "site"     # the construction site set (site-plan.md) instead of the room
+if SITE_SCENE:
+    from rsp_rl.tasks import site as room  # noqa: E402,F811   same names as room.py
 
 play = args.task if args.task.endswith("-Play") else args.task + "-Play"
 cfg = parse_env_cfg(play, device="cuda:0", num_envs=1)
+if os.environ.get("RSP_SITE_ROBOT") == "1":           # the model with the arm free (site-plan.md S2)
+    from rsp_rl.tasks.site_robot import apply_site_robot  # noqa: E402
+    apply_site_robot(cfg)
 cfg.seed = args.seed
 cfg.episode_length_s = args.max_secs + 60.0
 cfg.events.push_robot = None
@@ -130,12 +137,85 @@ if args.video:                             # from above the middle of the room, 
     cfg.viewer.origin_type, cfg.viewer.env_index = "env", 0
     _up = room.ROOM[1] - 4.0                  # the room with a full flight is longer
     cfg.viewer.eye, cfg.viewer.lookat = (cx, cy - 2.6 - _up, 6.2 + _up), (cx, cy - 0.1, 0.0)
+CAM_W, CAM_H, CAM_HFOV, CAM_EVERY = 640, 400, 1.288, int(os.environ.get("RSP_CAM_EVERY", "4"))
+if ARM_CAM:
+    import isaaclab.sim as sim_utils  # noqa: E402
+    from isaaclab.sensors import CameraCfg  # noqa: E402
+    _F = 10.0
+    # the URDF's depth_cam_frame on link4 (rospider.urdf: link4 -> depth_cam_frame), optical (x right, y down, z ahead)
+    cfg.scene.arm_cam = CameraCfg(
+        prim_path="{ENV_REGEX_NS}/Robot/link4/arm_cam", update_period=0.0, height=CAM_H, width=CAM_W,
+        data_types=["rgb", "distance_to_image_plane"],
+        spawn=sim_utils.PinholeCameraCfg(focal_length=_F, horizontal_aperture=2 * _F * math.tan(CAM_HFOV / 2), clipping_range=(0.02, 10.0)),
+        offset=CameraCfg.OffsetCfg(pos=(-0.04171, 0.0, 0.05932), rot=(0.70710678, 0.0, 0.0, -0.70710678), convention="ros"))
 env = gym.make(play, cfg=cfg, render_mode="rgb_array" if args.video else None)
 u = env.unwrapped
 dev = u.device
+if SITE_SCENE and (args.video or ARM_CAM):  # what the cameras see (materials, props, sky, the ArUco sign); the lidar mesh stays hidden
+    env.reset()
+    room.spawn_site_visuals(u.scene.env_origins[0].cpu().numpy() + np.array([corner[0], corner[1], 0.0]),
+                            "/home/dev/rospider/data/outputs/site/tex")
 robot = u.scene["robot"]
 lidar = u.scene["lidar"]
 act = u.action_manager.get_term("joint_pos")
+LEG_IDS = torch.as_tensor(act._joint_ids, device=dev) if not isinstance(act._joint_ids, slice) else torch.arange(robot.num_joints, device=dev)
+ARM_NAMES = [n for n in ("joint1", "joint2", "joint3", "joint4", "joint5") if n in robot.joint_names]
+ARM_IDS = [robot.joint_names.index(n) for n in ARM_NAMES]
+ARM_TARGET = robot.data.default_joint_pos[0, ARM_IDS].clone() if ARM_IDS else None
+cam_sock, cam_next_try, cam_sent = None, 0.0, 0
+# site-plan.md S6: the weld pass. ROS (sim_bridge, RSPW) says when the arc is on and when the legs hold
+# (the policy's output is faded to 0 = the stance over HOLD_S and kept there; the robot's runner
+# would stop the gait the same way). The arc and the bead are drawn by weld_fx (only a picture).
+ARC, HOLD, hold_h, HOLD_S = False, False, 0.0, 1.0
+WELD_VIEW = {"on": False}
+fx = None
+if SITE_SCENE and ARM_IDS and (ARM_CAM or args.video):
+    from rsp_rl.tasks.weld_fx import WeldFx  # noqa: E402
+    _o = u.scene.env_origins[0].cpu().numpy() + np.array([corner[0], corner[1], 0.0])
+    _z = room.DECK_H + room.SEAM_H
+    fx = WeldFx(_o + np.array([room.WELD_C[0] - room.SEAM_LEN / 2, room.SEAM_Y, _z]),
+                _o + np.array([room.WELD_C[0] + room.SEAM_LEN / 2, room.SEAM_Y, _z]),
+                np.array([0.0, -1.0, 1.0]), tool=[float(v) for v in os.environ.get("RSP_TOOL", "0.014,0,0.1271").split(",")])
+    LINK5 = robot.find_bodies("link5")[0][0]
+CAM_DUMP = os.environ.get("RSP_CAM_DUMP", "")
+if CAM_DUMP:
+    os.makedirs(CAM_DUMP, exist_ok=True)
+if ARM_CAM:
+    import cv2  # noqa: E402
+    arm_cam = u.scene["arm_cam"]
+    _fx = CAM_W / 2 / math.tan(CAM_HFOV / 2)
+    CAM_META = {"w": CAM_W, "h": CAM_H, "fx": _fx, "fy": _fx, "cx": (CAM_W - 1) / 2, "cy": (CAM_H - 1) / 2}
+
+
+def send_camera(t_sim):
+    """one arm camera frame to the ROS node sim_camera (TCP 47011): JPEG colour + PNG uint16 mm depth"""
+    global cam_sock, cam_next_try, cam_sent
+    if cam_sock is None:
+        if time.monotonic() < cam_next_try:
+            return
+        try:
+            cam_sock = socket.create_connection(("127.0.0.1", 47011), timeout=0.2)
+            cam_sock.settimeout(1.0)
+            print("LIVE camera connected", flush=True)
+        except OSError:
+            cam_next_try = time.monotonic() + 2.0
+            return
+    rgb = arm_cam.data.output["rgb"][0, ..., :3].cpu().numpy()
+    dep = arm_cam.data.output["distance_to_image_plane"][0, ..., 0].cpu().numpy()
+    dep_mm = np.where(np.isfinite(dep) & (dep > 0) & (dep < 10.0), dep * 1000.0, 0).astype(np.uint16)
+    okc, col = cv2.imencode(".jpg", rgb[..., ::-1], [cv2.IMWRITE_JPEG_QUALITY, 90])
+    okd, dpt = cv2.imencode(".png", dep_mm, [cv2.IMWRITE_PNG_COMPRESSION, 1])
+    meta = json.dumps({**CAM_META, "t": t_sim}).encode()
+    try:
+        cam_sock.sendall(b"RSPI" + struct.pack("<3I", len(meta), len(col), len(dpt)) + meta + col.tobytes() + dpt.tobytes())
+        cam_sent += 1
+        if CAM_DUMP and cam_sent % 10 == 0:          # a look at what the arm camera sees (RSP_CAM_DUMP=<dir>)
+            cv2.imwrite(os.path.join(CAM_DUMP, f"cam_{t_sim:07.2f}.jpg"), rgb[..., ::-1])
+    except OSError:
+        cam_sock.close()
+        cam_sock, cam_next_try = None, time.monotonic() + 2.0
+print("ROBOT", os.path.basename(str(cfg.scene.robot.spawn.usd_path)), "action joints", list(act._joint_names),
+      "policy obs", u.observation_manager.group_obs_dim.get("policy"), flush=True)
 term = u.command_manager.get_term("base_velocity")
 
 sd = torch.load(args.ckpt, map_location=dev, weights_only=False)["model_state_dict"]
@@ -154,6 +234,76 @@ rng = np.random.default_rng(7)
 h_phys = u.step_dt / cfg.decimation
 ang = None                                 # beam angles in the lidar frame, counter-clockwise, 0..2 pi
 S = {"k": 0, "j": 0, "imu": [], "scans": [], "next_imu": 0.0, "buf": None, "u": 0.0}
+# The IMU's orientation as the robot's IMU filter gives it (site-plan.md S3): roll and pitch from gravity
+# (the true ones), yaw INTEGRATED from the noisy gyro with a residual bias (the robot's corrected gyro:
+# z bias about 0, here N(0, RSP_IMU_YAW_BIAS [0.0003 rad/s]) per run). RSP_IMU_TRUE_YAW=1: the old way
+# (the true orientation), which let the stairs heading hold read the true yaw.
+IMU_TRUE_YAW = os.environ.get("RSP_IMU_TRUE_YAW") == "1"
+IMU_BIAS_Z = float(np.random.default_rng(args.seed + 1000).normal(0.0, float(os.environ.get("RSP_IMU_YAW_BIAS", "0.0003"))))
+if os.environ.get("RSP_IMU_YAW_BIAS_FIX"):              # an exact residual bias [rad/s] (sensitivity runs)
+    IMU_BIAS_Z = float(os.environ["RSP_IMU_YAW_BIAS_FIX"])
+print(f"IMU yaw model: bias {IMU_BIAS_Z:+.5f} rad/s, scale {float(os.environ.get('RSP_IMU_YAW_SCALE', '0')):+.3f}, "
+      f"true yaw {os.environ.get('RSP_IMU_TRUE_YAW') == '1'}", flush=True)
+IMU_YAW = {"yaw": None, "t": None}
+rng_imu = np.random.default_rng(args.seed + 2000)
+IMU_YAW_SCALE = float(os.environ.get("RSP_IMU_YAW_SCALE", "0"))
+
+
+def _rpy(q):
+    w, x, y, z = (float(v) for v in q)
+    return (math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y)), math.asin(max(-1.0, min(1.0, 2 * (w * y - z * x)))),
+            math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))
+
+
+def _imu_integrate(t, q_true, gyro_b, w_world=None):
+    """every physics step (200 Hz), as an IMU chip integrates inside: yaw from the body rates (+ bias)"""
+    roll, pitch, yaw_true = _rpy(q_true)
+    if IMU_YAW["yaw"] is None:
+        IMU_YAW["yaw"], IMU_YAW["t"] = yaw_true, t       # the filter starts where the robot stands (relative yaw anyway)
+        return
+    gx, gy, gz = (float(v) for v in gyro_b)
+    yaw_rate = (math.sin(roll) * gy + math.cos(roll) * gz) / max(math.cos(pitch), 1e-3) + IMU_BIAS_Z     # Euler rate from body rates
+    if os.environ.get("RSP_IMU_WZ") == "1" and w_world is not None:
+        yaw_rate = float(w_world[2]) + IMU_BIAS_Z
+    IMU_YAW["yaw"] += yaw_rate * (t - IMU_YAW["t"])
+    IMU_YAW["t"] = t
+    if os.environ.get("RSP_IMU_DEBUG") == "1" and int(t * 2) != int((t - 0.004) * 2):
+        print(f"IMU_DEBUG t {t:6.2f} true {math.degrees(yaw_true):+8.2f} imu {math.degrees(math.atan2(math.sin(IMU_YAW['yaw']), math.cos(IMU_YAW['yaw']))):+8.2f}", flush=True)
+
+
+IMU_RW = {"e": 0.0, "t": None}
+
+
+def _imu_quat(t, q_true, gyro_b=None):
+    """(w, x, y, z) as the robot's IMU filter gives it: true roll and pitch (gravity); the yaw drifts as a
+    6-axis filter's does: true yaw + residual bias x time + a random walk (RSP_IMU_YAW_RW [0.0005 rad/sqrt s]).
+    Integrating the simulator's own angular velocity was tried (_imu_integrate, RSP_IMU_INTEGRATE=1): it read
+    1.6 % (body rates) to 4.5 % (world z) less than the true turn, cause not found (site-plan.md S3)."""
+    if IMU_TRUE_YAW:
+        return q_true
+    roll, pitch, yaw_true = _rpy(q_true)
+    if os.environ.get("RSP_IMU_INTEGRATE") == "1":
+        if IMU_YAW["yaw"] is None:
+            return q_true
+        yaw = IMU_YAW["yaw"]
+    else:
+        if IMU_RW["t"] is None:
+            IMU_RW["t"] = t
+        dt_ = max(0.0, t - IMU_RW["t"])
+        IMU_RW["e"] += IMU_BIAS_Z * dt_ + rng_imu.normal(0.0, float(os.environ.get("RSP_IMU_YAW_RW", "0.0005")) * math.sqrt(dt_))
+        # scale-factor error (RSP_IMU_YAW_SCALE, e.g. 0.02 = the filter's yaw turns 2 % more than the body;
+        # default 0): every turn adds that share of itself to the error (sensitivity runs, site-plan.md S3)
+        if IMU_RW.get("prev") is not None:
+            IMU_RW["e"] += IMU_YAW_SCALE * math.atan2(math.sin(yaw_true - IMU_RW["prev"]), math.cos(yaw_true - IMU_RW["prev"]))
+        IMU_RW["prev"] = yaw_true
+        IMU_RW["t"] = t
+        yaw = yaw_true + IMU_RW["e"]
+    IMU_YAW["yaw"] = yaw
+    cy_, sy_ = math.cos(yaw / 2), math.sin(yaw / 2)
+    cr_, sr_ = math.cos(roll / 2), math.sin(roll / 2)
+    cp_, sp_ = math.cos(pitch / 2), math.sin(pitch / 2)
+    return np.array([cr_ * cp_ * cy_ + sr_ * sp_ * sy_, sr_ * cp_ * cy_ - cr_ * sp_ * sy_,
+                     cr_ * sp_ * cy_ + sr_ * cp_ * sy_, cr_ * cp_ * sy_ - sr_ * sp_ * cy_])
 
 
 def lidar_ranges():
@@ -190,10 +340,14 @@ def sample():
     t = S["k"] * u.step_dt + (j + 1) * h_phys
     last = j == cfg.decimation - 1
     d = robot.data
+    if not IMU_TRUE_YAW and os.environ.get("RSP_IMU_INTEGRATE") == "1":
+        _imu_integrate(t, d.root_quat_w[0].cpu().numpy(), d.root_ang_vel_b[0].cpu().numpy(), d.root_ang_vel_w[0].cpu().numpy())
     if args.real:
         if t >= S["next_imu"]:
             S["next_imu"] = max(S["next_imu"] + 1.0 / IMU_HZ, t - 1.0 / IMU_HZ)
-            S["imu"].append((t, d.root_ang_vel_b[0].cpu().numpy() + rng.normal(0.0, 0.001, 3), d.root_quat_w[0].cpu().numpy()))
+            g_ = d.root_ang_vel_b[0].cpu().numpy() + rng.normal(0.0, 0.001, 3)
+            g_[2] += IMU_BIAS_Z
+            S["imu"].append((t, g_, _imu_quat(t, d.root_quat_w[0].cpu().numpy(), g_ - np.array([0.0, 0.0, IMU_BIAS_Z]))))
     if ROLL:
         r = lidar_ranges()[order]
         u0, u1 = S["u"], (LIDAR_HZ * t) % 1.0      # share of the turn done; the head is at angle 2 pi (1 - u)
@@ -215,7 +369,8 @@ def sample():
     elif last:
         finish_scan(lidar_ranges()[order], t)
     if not args.real and last:
-        S["imu"].append((t, d.root_ang_vel_b[0].cpu().numpy(), d.root_quat_w[0].cpu().numpy()))
+        g_ = d.root_ang_vel_b[0].cpu().numpy()
+        S["imu"].append((t, g_, _imu_quat(t, d.root_quat_w[0].cpu().numpy(), g_)))
 
 
 _scene_update = u.scene.update
@@ -248,7 +403,7 @@ turn = 1.0 - ang_sorted / (2 * math.pi)     # when in a turn the clockwise head 
 ang = ang_sorted
 print(f"LIVE lidar {len(order)} beams, {ang_sorted[0]:.4f}..{ang_sorted[-1]:.4f} rad, real {args.real}", flush=True)
 hello = json.dumps({
-    "dt": dt, "joint_names": list(robot.joint_names), "lidar_pos": list(room.LIDAR_POS), "lidar_range": room.LIDAR_RANGE,
+    "dt": dt, "joint_names": list(act._joint_names), "arm_names": ARM_NAMES, "lidar_pos": list(room.LIDAR_POS), "lidar_range": room.LIDAR_RANGE,
     "beams": int(len(order)), "lidar_hz": LIDAR_HZ if args.real else 1.0 / dt, "room": list(room.ROOM), "start": list(room.START),
     "boxes": [list(b) for b in room.BOXES], "real": bool(args.real), "task": play, "ckpt": os.path.basename(args.ckpt)}).encode()
 if args.climb_test:
@@ -317,6 +472,11 @@ while k * dt < args.max_secs and not stop:
             cmd[:] = (vx, vy, wz)
             last_cmd_wall, first_cmd = time.monotonic(), True
             stop = stop or flag == 1
+        elif data[:4] == b"RSPW" and len(data) >= 5:
+            ARC, HOLD = bool(data[4] & 1), bool(data[4] & 2)
+            WELD_VIEW["rspw"] = time.monotonic()
+        elif data[:4] == b"RSPA" and ARM_IDS and len(data) >= 4 + 4 * len(ARM_IDS):
+            ARM_TARGET = torch.tensor(struct.unpack(f"<{len(ARM_IDS)}f", data[4:4 + 4 * len(ARM_IDS)]), device=dev)
     now = time.monotonic()
     if last_cmd_wall is None or now - last_cmd_wall > 0.5:
         cmd[:] = 0.0
@@ -326,23 +486,43 @@ while k * dt < args.max_secs and not stop:
     if first_cmd and now - last_cmd_wall > args.idle_secs:
         print("LIVE no command for the idle time: stopping", flush=True)
         break
+    if (ARC or HOLD) and time.monotonic() - WELD_VIEW.get("rspw", 0.0) > 3.0:   # sim_bridge sends them every 0.5 s
+        ARC, HOLD = False, False
+    if HOLD:
+        cmd[:] = 0.0
     term.vel_command_b[:] = torch.tensor(cmd[None, :], device=dev)
     with torch.no_grad():
         a = mlp(obs if mu is None else (obs - mu) / (sg + 1e-2))
+    hold_h = min(1.0, hold_h + dt / HOLD_S) if HOLD else max(0.0, hold_h - dt / HOLD_S)
+    if hold_h > 0.0:
+        a = a * (1.0 - hold_h)
     S["k"], S["j"], S["imu"], S["scans"] = k, 0, [], []
+    if ARM_IDS:
+        robot.set_joint_position_target(ARM_TARGET[None, :], joint_ids=ARM_IDS)
     o, _, term_, trunc_, _ = env.step(a)
+    if ARM_CAM and k % CAM_EVERY == 0:
+        send_camera((k + 1) * dt)
     obs = o["policy"]
     resets += int(bool(term_[0]) or bool(trunc_[0]))
     d = robot.data
+    if fx is not None:
+        was = fx.arc_was
+        fx.update((k + 1) * dt, dt, d.body_pos_w[0, LINK5].cpu().numpy(), d.body_quat_w[0, LINK5].cpu().numpy(), ARC)
+        if k % 4 == 0:
+            fx.cool((k + 1) * dt)
+        if was and not ARC:
+            print(f"WELD_FX t={(k + 1) * dt:.1f} s: {fx.summary()}", flush=True)
     pos = (d.root_pos_w[0] - u.scene.env_origins[0]).cpu().numpy()
     yaw = float(d.heading_w[0])
     t_end = (k + 1) * dt
     imu = [np.concatenate([[t_end - t], g, q]) for t, g, q in S["imu"]]
     vec = np.concatenate([
-        getattr(act, "sent", act.processed_actions)[0].detach().cpu().numpy(), d.joint_pos[0].cpu().numpy(),
+        getattr(act, "sent", act.processed_actions)[0].detach().cpu().numpy(), d.joint_pos[0, LEG_IDS].cpu().numpy(),
         np.ravel(act.phase[0].detach().cpu().numpy())[:1] if hasattr(act, "phase") else np.zeros(1),
         cmd, pos, [yaw]] + imu).astype(np.float32)
     tx.sendto(b"RSP1" + struct.pack("<Id", k, k * dt) + vec.tobytes(), DEST)
+    if ARM_IDS:
+        tx.sendto(b"RSPJ" + struct.pack("<Id", k, k * dt) + d.joint_pos[0, ARM_IDS].cpu().numpy().astype(np.float32).tobytes(), DEST)
     for t_scan, r in S["scans"]:
         n_b = len(r)
         inc = 1.0 / (LIDAR_HZ * n_b) if ROLL else 0.0
@@ -354,8 +534,27 @@ while k * dt < args.max_secs and not stop:
     log["yaw"].append(yaw)
     log["cmd"].append(cmd.copy())
     log["wall"].append(now - t_start)
+    if args.video and fx is not None:      # the weld seen from close by while the legs hold (site-plan.md S6)
+        want = hold_h > 0.5
+        vc = getattr(u, "viewport_camera_controller", None)
+        if want != WELD_VIEW["on"] and vc is not None:
+            if want:
+                m_ = np.array([corner[0] + room.WELD_C[0], corner[1] + room.SEAM_Y, room.DECK_H + room.SEAM_H])
+                # from the robot's LEFT, in front of the wall and above it: the corner and the tool. (The right side
+                # has the ArUco sign at +0.42 m: s7_full2's view was the back of the sign.)
+                vc.update_view_location(tuple(m_ + np.array([-0.38, -0.22, 0.26])), tuple(m_ + np.array([0.0, -0.03, 0.0])))
+            else:
+                vc.update_view_location(tuple(cfg.viewer.eye), tuple(cfg.viewer.lookat))
+            WELD_VIEW["on"] = want
     if args.video and k % args.video_every == 0:
         frame = env.render()
+        if ARM_CAM:                        # what the arm camera sees, in the corner
+            ins = arm_cam.data.output["rgb"][0, ..., :3].cpu().numpy().astype(np.uint8)
+            fh, fw = frame.shape[:2]
+            iw = fw // 4
+            ih = iw * CAM_H // CAM_W
+            frame = frame.copy()
+            frame[fh - ih - 8:fh - 8, fw - iw - 8:fw - 8, :3] = cv2.resize(ins, (iw, ih))
         if writer is None:
             import imageio_ffmpeg
             h, w_ = frame.shape[:2]

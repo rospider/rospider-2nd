@@ -44,6 +44,9 @@ class WeldParams:
     pitch_step_deg: float = 5.0
     pitch_search_deg: float = 30.0
     max_joint_step: float = 0.15  # between two samples [rad]; more means the solution jumped
+    max_speed: float = 0.6        # rad/s of any joint between two targets: faster steps are split (_retime)
+    coarse: int = 10              # the first try of each pitch uses every coarse-th point of the pass
+    full_tries: int = 6           # candidates solved on the whole pass, best of the coarse try first
 
 
 @dataclass
@@ -91,43 +94,58 @@ def plan_weld(arm: Arm, seam: Seam, params: WeldParams | None = None, q_start=No
     wanted = math.asin(float(np.clip(seam.bisector[2], -1.0, 1.0)))   # tool this far below horizontal
     steps = int(round(pr.pitch_search_deg / pr.pitch_step_deg))
     pitches = [wanted + math.radians(pr.pitch_step_deg) * k for k in sorted(range(-steps, steps + 1), key=abs)]
-    best = None
+    # Coarse to fine (site-plan.md S6: the full search took minutes for a seam off the middle): every
+    # direction x pitch is tried on every `coarse`-th point of the pass first; the full pass is solved
+    # only for the candidates in the order of that try, until one is good.
+    best, cands, lines = None, [], {}
     for rev in (False, True):
         a, b = (seam.b, seam.a) if rev else (seam.a, seam.b)
         d = (b - a) / np.linalg.norm(b - a)
         a, b = a + pr.end_margin * d, b - pr.end_margin * d
         off = pr.standoff * seam.bisector
-        weld = _line(a + off, b + off, pr.speed / pr.rate)
+        lines[rev] = _line(a + off, b + off, pr.speed / pr.rate)
+        sub = lines[rev][::pr.coarse] if len(lines[rev]) > 2 * pr.coarse else lines[rev]
         for pitch in pitches:
             if not 0.0 < pitch < math.pi / 2:
                 continue
-            Q, ok = ik_path(arm, weld, pitch, seed(arm, weld[0], pitch))
-            jump = np.abs(np.diff(Q, axis=0)).max() if len(Q) > 1 else 0.0
-            good = bool(ok.all() and jump < pr.max_joint_step)
-            share = float(ok.mean())
-            if best is None or (good, share, -abs(pitch - wanted)) > (best[0], best[1], -abs(best[2] - wanted)):
-                best = (good, share, pitch, rev, weld, Q)
-            if good:
-                break
-        if best[0]:
+            Qc, okc = ik_path(arm, sub, pitch, seed(arm, sub[0], pitch))
+            cands.append((-float(okc.mean()), abs(pitch - wanted), rev, pitch))
+    cands.sort(key=lambda c: (c[0], c[1], c[2]))
+    approach_failed = 0
+    for neg_share, _, rev, pitch in cands[:pr.full_tries]:
+        weld = lines[rev]
+        Q, ok = ik_path(arm, weld, pitch, seed(arm, weld[0], pitch))
+        jump = np.abs(np.diff(Q, axis=0)).max() if len(Q) > 1 else 0.0
+        good = bool(ok.all() and jump < pr.max_joint_step)
+        share = float(ok.mean())
+        if good:
+            # approach and retract: straight back along the tool at the first / last point of the pass. A
+            # candidate whose approach or retract is out of reach gives way to the next (s7_full1: the
+            # first good pass had no approach and the plan failed with other pitches untried)
+            out0, out1 = -tool_axis(arm, Q[0]), -tool_axis(arm, Q[-1])
+            app = _line(weld[0] + pr.approach * out0, weld[0], pr.approach_speed / pr.rate)
+            ret = _line(weld[-1], weld[-1] + pr.approach * out1, pr.approach_speed / pr.rate)
+            Qa, oka = ik_path(arm, app[::-1], pitch, Q[0])
+            Qa, oka = Qa[::-1], oka[::-1]
+            Qr, okr = ik_path(arm, ret, pitch, Q[-1])
+            if not (oka.all() and okr.all()):
+                approach_failed += 1
+                good = False
+        if best is None or (good, share, -abs(pitch - wanted)) > (best[0], best[1], -abs(best[2] - wanted)):
+            best = (good, share, pitch, rev, weld, Q, (Qa, app, Qr, ret) if good else None)
+        if good:
             break
-    good, share, pitch, rev, weld, Qw = best
+    if best is None:                                     # no pitch in (0, 90 deg) to try at all
+        return WeldPlan(False, f"no tool pitch to try near the wanted {math.degrees(wanted):.0f} deg", np.zeros((0, 5)),
+                        np.zeros((0, 3)), np.zeros(0, int), wanted, wanted, False, 0.0)
+    good, share, pitch, rev, weld, Qw, ar = best
     empty = WeldPlan(False, "", np.zeros((0, 5)), np.zeros((0, 3)), np.zeros(0, int), pitch, wanted, rev, share)
     if not good:
         empty.reason = (f"the pass is out of reach: {share * 100:.0f} % of it can be solved at the best tool pitch "
-                        f"({math.degrees(pitch):.0f} deg, wanted {math.degrees(wanted):.0f}) in either direction")
+                        f"({math.degrees(pitch):.0f} deg, wanted {math.degrees(wanted):.0f}) in either direction"
+                        + (f"; {approach_failed} passes that could be solved had no approach or retract" if approach_failed else ""))
         return empty
-
-    # approach and retract: straight back along the tool at the first / last point of the pass
-    out0, out1 = -tool_axis(arm, Qw[0]), -tool_axis(arm, Qw[-1])
-    app = _line(weld[0] + pr.approach * out0, weld[0], pr.approach_speed / pr.rate)
-    ret = _line(weld[-1], weld[-1] + pr.approach * out1, pr.approach_speed / pr.rate)
-    Qa, oka = ik_path(arm, app[::-1], pitch, Qw[0])
-    Qa, oka = Qa[::-1], oka[::-1]
-    Qr, okr = ik_path(arm, ret, pitch, Qw[-1])
-    if not (oka.all() and okr.all()):
-        empty.reason = "the approach or the retract line is out of reach"
-        return empty
+    Qa, app, Qr, ret = ar
     n_settle = int(round(pr.settle * pr.rate))
     tip = np.concatenate([app, np.repeat(weld[:1], n_settle, axis=0), weld, ret])
     Q = np.concatenate([Qa, np.repeat(Qw[:1], n_settle, axis=0), Qw, Qr])
@@ -135,14 +153,32 @@ def plan_weld(arm: Arm, seam: Seam, params: WeldParams | None = None, q_start=No
                             np.full(len(ret), RETRACT)])
     if q_start is not None:                              # joint move from where the arm is to the approach
         q_start = np.asarray(q_start, float)
-        n = max(2, int(math.ceil(np.abs(Q[0] - q_start).max() / 0.6 * pr.rate)))   # 0.6 rad/s at most
+        # 0.6 rad/s at most at the PEAK: the quintic below peaks at 1.875 x its mean speed (s6_deck4: sized on the
+        # mean it asked for 1.13 rad/s and arm_node refused the whole pass)
+        n = max(2, int(math.ceil(np.abs(Q[0] - q_start).max() * 1.875 / 0.6 * pr.rate)))
         s = np.linspace(0.0, 1.0, n)
         s = 10 * s**3 - 15 * s**4 + 6 * s**5             # starts and ends at rest
         Qm = q_start + s[:, None] * (Q[0] - q_start)
         Q = np.concatenate([Qm, Q])
         tip = np.concatenate([np.array([arm.fk(q)[0] for q in Qm]), tip])
         phase = np.concatenate([np.full(n, MOVE), phase])
+    # No step faster than max_speed (s7_sens2: a far, off-centre seam planned at 35 deg had a 1.12 rad/s step
+    # where the solution swung on the approach, and arm_node refused the whole pass): such steps are split
+    # into straight joint-space sub-steps. The path is the same, only slower there.
+    Q, tip, phase = _retime(Q, tip, phase, pr.max_speed / pr.rate)
     return WeldPlan(True, "", Q, tip, phase, pitch, wanted, rev, 1.0)
+
+
+def _retime(Q, tip, phase, dq_max: float):
+    rows_q, rows_t, rows_p = [Q[0]], [tip[0]], [phase[0]]
+    for i in range(1, len(Q)):
+        n = int(math.ceil(np.abs(Q[i] - Q[i - 1]).max() / dq_max))
+        for k in range(1, max(1, n) + 1):
+            f = k / max(1, n)
+            rows_q.append(Q[i - 1] + f * (Q[i] - Q[i - 1]))
+            rows_t.append(tip[i - 1] + f * (tip[i] - tip[i - 1]))
+            rows_p.append(phase[i])
+    return np.array(rows_q), np.array(rows_t), np.array(rows_p)
 
 
 def score(seam_true: Seam, tip_xyz: np.ndarray, axis: np.ndarray, t: np.ndarray, standoff: float) -> dict:

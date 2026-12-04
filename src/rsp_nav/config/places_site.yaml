@@ -1,0 +1,27 @@
+# Places on the construction site set (rl/source/rsp_rl/rsp_rl/tasks/site.py, docs/design/site-plan.md),
+# SITE coordinates [m, m, deg]: the inside corner of the fence at (0, 0), x along the 12 m side.
+# The deck (8.4..11.8 x 6.0..8.8, 0.336 m up) is reached by five 5.6 cm risers, first riser at y = 4.6,
+# treads of 0.28 m, stair x = 9.2..10.8. The weld station: seam at y = 8.0, x = 9.925..10.075, 0.027 m
+# above the deck; the arm works with base_link 0.36 m before it (weld_station).
+# "stairs:<heading deg>:<least distance m>:<speed m/s>[:<map of the next level>[:<exit place>]]" in `visit` is a
+# stairs segment walked without Nav2 (visit_places.py, nav-plan.md 5.5); "zone:<place>" walks to the working place
+# that the zone's ArUco marker gives (site-plan.md S4), <place> only scores the stop.
+/**:
+  ros__parameters:
+    truth_offset: [1.2, 1.4]             # site coordinates of the simulator's env origin (site.START): scoring only
+    places: ["home", "gate", "yard", "past_wall", "stairs_bottom", "up_exit", "deck_west", "weld_station", "stairs_top", "down_exit", "deck_east", "zone_look"]
+    home:           [1.2, 1.4, 0.0]      # site.START
+    gate:           [2.2, 1.9, 0.0]      # a first short leg while the map is still small
+    yard:           [5.0, 2.1, 0.0]      # between the cement pallets and the rebar bundle
+    past_wall:      [8.0, 2.4, 60.0]     # between the cable drum, the column at 8.8, 2.2 and the block wall
+    stairs_bottom:  [10.0, 3.95, 90.0]   # 0.65 m before the first riser, facing the stairs
+    up_exit:        [10.15, 6.58, 90.0]  # where the climb ends (AMCL's first pose in the deck map, spread 0.5 m): the
+                                         # mean end of 4 climbs (s3_full1, s4_zone1-3: 10.18, 6.54-6.62); was 10.0, 6.40
+    deck_west:      [9.0, 7.6, 180.0]
+    deck_east:      [11.2, 7.2, 0.0]
+    weld_station:   [10.0, 7.64, 90.0]   # site.WELD_STAND: the arm's working place, facing the workpiece
+    zone_look:      [10.0, 6.90, 70.0]   # 0.74 m behind it, turned towards the zone's marker (1.0 m away at 66 deg): the
+                                         # arm camera (walk pose, looking ahead) has it near the middle; "zone:weld_station" walks on from here
+    stairs_top:     [10.0, 6.55, -90.0]  # 0.55 m from the edge, facing down
+    down_exit:      [10.0, 3.95, -90.0]
+    visit: ["yard", "past_wall", "stairs_bottom", "stairs:90:2.4:0.15", "weld_station", "stairs_top", "stairs:-90:2.4:0.10", "past_wall", "home"]

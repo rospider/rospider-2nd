@@ -9,14 +9,14 @@ ROSpider 팔의 기구학과 팔 끝 선 추종입니다(용접선 추종 모사
 | `rsp_arm/seam.py` | 깊이 점에서 필릿 용접선(두 면의 교선) 찾기, 깊이 잡음 모형 |
 | `rsp_arm/weld.py` | 필릿 한 번 지나가기: 보는 자세, 경로 계획(접근·멈춤·본 구간·후퇴), 채점 |
 | `rsp_arm/gap.py` | 도구 끝과 용접선의 간격(따라, 옆, 모서리에서의 거리, 두 면까지), 레이저 점 삼각측량, 빔 보정 (board-plan 5.2) |
-| `rsp_arm/motion.py` | 관절 이동(속도 제한), 궤적 재표본 |
+| `rsp_arm/motion.py` | 관절 이동(속도 제한), 궤적 재표본, 격자 반올림·앞서 보내기 (board-plan 10) |
 | `rsp_arm/arm_node.py`, `seam_node.py` | ROS 노드 (board-plan 2) |
 | `rsp_arm/seam_image.py` | 컬러 영상의 용접선(키포인트 → 직선)으로 끝점의 옆 방향 보정량 계산 |
 | `test/test_seam.py`, `test/test_weld.py`, `test/synth_fillet.py` | 합성 깊이 영상(광선 추적)으로 검출 12개, 계획·채점·영상 보정 6개 |
 | [`tools/run_weld_task.sh`](../../tools/run_weld_task.sh) | 걷기 → 계단 → 용접선 추종 → 복귀를 시뮬 세 번으로 이어 돌림 (final-plan 8.6) |
 | [`rl/scripts/weld_seam_data.py`](../../rl/scripts/weld_seam_data.py), [`weld_seam_train.py`](../../rl/scripts/weld_seam_train.py) | 용접선 키포인트(YOLO pose) 학습 자료 생성, 학습과 검증 (final-plan 8.3) |
 | [`rl/scripts/sim_weld.py`](../../rl/scripts/sim_weld.py) | Isaac에서 검출 → 계획 → 추종 → 채점 (결과는 final-plan 8.2) |
-| `test/test_arm.py` | 8개. 전체 39개: `PYTHONPATH=src/rsp_arm python3 -m pytest src/rsp_arm/test` |
+| `test/test_arm.py` | 8개. 전체 41개: `PYTHONPATH=src/rsp_arm python3 -m pytest src/rsp_arm/test` |
 | [`tools/arm_follow_sim.py`](../../tools/arm_follow_sim.py) | 시뮬 실행과 결과표 |
 
 ## 용접선 추종의 선택지 (`rl/scripts/sim_weld.py`)
