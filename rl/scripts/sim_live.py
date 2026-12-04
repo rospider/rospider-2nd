@@ -80,7 +80,10 @@ parser.add_argument("--port_out", type=int, default=47001)
 parser.add_argument("--port_in", type=int, default=47002)
 AppLauncher.add_app_launcher_args(parser)
 args, _ = parser.parse_known_args()
-args.headless = True
+# RSP_GUI=1: the Isaac window, the view following the robot (tools/sim_drive.sh, driving by keyboard);
+# needs a display (DISPLAY on the host, ./rospider allows local X11). Otherwise headless.
+GUI = os.environ.get("RSP_GUI") == "1"
+args.headless = not GUI
 ARM_CAM = os.environ.get("RSP_ARM_CAM") == "1"       # site-plan.md S4: arm camera to ROS over TCP, arm targets from ROS
 if args.video or ARM_CAM:
     args.enable_cameras = True
@@ -137,6 +140,9 @@ if args.video:                             # from above the middle of the room, 
     cfg.viewer.origin_type, cfg.viewer.env_index = "env", 0
     _up = room.ROOM[1] - 4.0                  # the room with a full flight is longer
     cfg.viewer.eye, cfg.viewer.lookat = (cx, cy - 2.6 - _up, 6.2 + _up), (cx, cy - 0.1, 0.0)
+if GUI and not args.video:                 # behind and above the robot, moving with it
+    cfg.viewer.origin_type, cfg.viewer.asset_name, cfg.viewer.env_index = "asset_root", "robot", 0
+    cfg.viewer.eye, cfg.viewer.lookat = (-1.1, -0.6, 0.8), (0.3, 0.0, 0.0)
 CAM_W, CAM_H, CAM_HFOV, CAM_EVERY = 640, 400, 1.288, int(os.environ.get("RSP_CAM_EVERY", "4"))
 if ARM_CAM:
     import isaaclab.sim as sim_utils  # noqa: E402
@@ -151,7 +157,7 @@ if ARM_CAM:
 env = gym.make(play, cfg=cfg, render_mode="rgb_array" if args.video else None)
 u = env.unwrapped
 dev = u.device
-if SITE_SCENE and (args.video or ARM_CAM):  # what the cameras see (materials, props, sky, the ArUco sign); the lidar mesh stays hidden
+if SITE_SCENE and (args.video or ARM_CAM or GUI):  # what the cameras see (materials, props, sky, the ArUco sign); the lidar mesh stays hidden
     env.reset()
     room.spawn_site_visuals(u.scene.env_origins[0].cpu().numpy() + np.array([corner[0], corner[1], 0.0]),
                             "/home/dev/rospider/data/outputs/site/tex")

@@ -1,4 +1,4 @@
-from rsp_teleop.core import JoyMap, StopLatch, joy_command, key_command
+from rsp_teleop.core import JoyMap, StopLatch, hold_command, joy_command, key_command
 
 M = JoyMap()
 
@@ -44,7 +44,19 @@ def test_keys_step_and_clip():
     for _ in range(10):
         c = key_command(c, "w", lim)
     assert c == (0.18, 0.0, 0.0)
-    c = key_command(c, "q", lim)
+    c = key_command(c, "a", lim)                      # WASD: a turns left
     assert c == (0.18, 0.0, 0.1)
+    c = key_command(c, "Q", lim)                      # q steps left; caps lock does not matter
+    assert c == (0.18, 0.02, 0.1)
     assert key_command(c, " ", lim) == (0.0, 0.0, 0.0)
     assert key_command(c, "z", lim) == c
+
+
+def test_hold_moves_only_while_the_key_repeats():
+    lim = (-0.10, 0.18, 0.08, 0.5)
+    assert hold_command({"w": 10.0}, 10.3, 1.0, lim) == (0.18, 0.0, 0.0)     # held (repeat within 0.6 s)
+    assert hold_command({"w": 10.0}, 10.7, 1.0, lim) == (0.0, 0.0, 0.0)      # let go
+    assert hold_command({"s": 10.0}, 10.1, 1.0, lim) == (-0.10, 0.0, 0.0)    # backward: the policy's -0.10
+    assert hold_command({"w": 10.0, "d": 10.0}, 10.1, 0.4, lim) == (0.072, 0.0, -0.2)   # forward + turn right, 40 %
+    assert hold_command({"q": 10.0, "e": 10.0}, 10.1, 1.0, lim) == (0.0, 0.0, 0.0)      # opposite keys cancel
+    assert hold_command({"x": 10.0}, 10.1, 1.0, lim) == (0.0, 0.0, 0.0)

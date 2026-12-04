@@ -40,7 +40,7 @@ Nav2, visit_places(계단 구간) ─ /cmd_vel ───────────
 | --- | --- | --- |
 | 센서, 보행 | 항상 (`policy_dir`가 있으면 보행) | `robot.launch.py`: 어댑터 4개, `scan_level`, `sensor_monitor`, `runner`, `servo_bridge`, `leg_odom` |
 | 명령 문 | 항상 | `cmd_gate` |
-| 조종 | `teleop:=joy`(기본) / `none` | `joy_teleop`. 키보드는 따로: `ros2 run rsp_teleop key_teleop --ros-args -r __ns:=/rsp` |
+| 조종 | `teleop:=joy`(기본) / `none` | `joy_teleop`. 키보드는 따로(`teleop:=none`): `ros2 run rsp_teleop key_teleop --ros-args -r __ns:=/rsp`. WASD, 누르고 있는 동안만 걸음(아래 "키보드 WASD") |
 | 자율주행 | `nav:=none`(기본) / `slam` / `map map:=...` | `nav_stack.launch.py`(EKF, slam_toolbox 또는 map_server + AMCL, Nav2), `places:=`이면 `visit_places` |
 | 팔 | `arm:=true` | `arm.launch.py`: `arm`, `seam`, `arm_servo_bridge` |
 
@@ -227,3 +227,31 @@ ros2 launch rsp_bringup board.launch.py policy_dir:=... arm:=true               
 - 대역 로봇 확인: `arm_lead_s:=0.2`에서 브리지 이동 시간 0.200 s, 목표가 `joint_now`보다 0.0080 rad(= 0.04 rad/s × 0.2 s) 앞섬, 보내는 펄스는 정수.
 
 **실물에서 정하는 법 (A2 단계에 추가, 팔만 움직임, 사용자 확인 뒤).** 레이저나 긴 막대를 팔 끝에 달고 1 m 앞 벽(또는 종이)에 점을 비춥니다. 1 m에서 한 펄스는 약 4 mm입니다. joint1을 10펄스, 이동 시간 2초로 한 번 보내고 60 fps로 찍습니다. 점이 4 mm씩 뛰면 "한 펄스 단위" → `lead_s` 0 유지. 미끄러지듯 움직이면 "잘게" → `lead_s` 0.2. 같은 시험을 lead 0 / 0.2로 실제 통과 경로에서 한 번씩 찍어 비교합니다.
+
+## 키보드 WASD (12/04, 사용자 요청)
+
+`rsp_teleop/key_teleop`을 WASD 배치로 바꿨습니다. 기본은 **누르고 있는 동안만 걷는 방식**(`mode:=hold`)입니다.
+
+| 키 | 동작 |
+| --- | --- |
+| W / S | 앞으로 / 뒤로 |
+| A / D | 왼쪽 / 오른쪽으로 돌기 |
+| Q / E | 왼쪽 / 오른쪽 옆걸음 |
+| 1 2 3 | 속도 40 / 70 / 100 % (정책 범위: 전진 0.18, 후진 0.10, 옆 0.08 m/s, 회전 0.5 rad/s) |
+| 스페이스 | 바로 멈춤 |
+| P | 멈춤 고정 켜기/끄기(`stop`) |
+| Ctrl-C | 끝(0을 보냄) |
+
+- 터미널은 "키를 뗌"을 알려 주지 않습니다. 그래서 자동 반복이 들어오는 동안(마지막 입력 뒤 0.6 s, `hold_s`)을 누르고 있는 것으로 봅니다. 손을 떼면 0.6 s 안에 멈춥니다.
+- 반대 키(W와 S 등)를 함께 누르면 서로 지웁니다. 대문자(Caps Lock)도 됩니다.
+- 예전처럼 한 번 누를 때마다 한 단계씩 바뀌고 유지되는 방식은 `mode:=step`입니다.
+- 명령은 20 Hz로 계속 보내므로(0일 때도), 실물에서는 `cmd_gate`가 이 노드를 Nav2보다 앞세웁니다.
+- 매핑은 `core.py`의 `hold_command`, `key_command`이고, 시험 6개가 통과합니다.
+
+**시뮬에서 몰기:** `tools/sim_drive.sh [site|room] [home|deck|dx,dy,yaw]`
+- 시뮬(r1, 실측 센서 조건), `sim_bridge`, 키보드 노드를 한 번에 띄웁니다.
+- 시뮬 창(`RSP_GUI=1`)은 로봇 뒤 위에서 따라갑니다. 화면이 없으면 `GUI=0 VIDEO=1`로 영상만 남깁니다.
+- Ctrl-C로 끝내면 브리지가 멈추고, 시뮬은 브리지의 정지 신호로 끝납니다.
+- Isaac이 이미 돌고 있으면(GPU 8 GB, 하나만) 시작하지 않습니다.
+
+**실물:** `board.launch.py teleop:=none`으로 띄우고, 다른 터미널에서 `ros2 run rsp_teleop key_teleop --ros-args -r __ns:=/rsp`. 로봇을 움직이는 것은 사용자 지시가 있을 때만입니다.

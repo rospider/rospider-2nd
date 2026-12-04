@@ -1,0 +1,550 @@
+{
+ "all_ok": true,
+ "n": 68,
+ "holes": [
+  {
+   "part": "body",
+   "hole": "wrist M2 #1 (-7,+0)",
+   "size": "dia 2.4 through",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 19.472,
+   "ok": true
+  },
+  {
+   "part": "body",
+   "hole": "wrist M2 #1 counterbore",
+   "size": "dia 4.4 from the front",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": "-",
+   "ok": true
+  },
+  {
+   "part": "body",
+   "hole": "wrist M2 #2 (+0,+7)",
+   "size": "dia 2.4 through",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 19.472,
+   "ok": true
+  },
+  {
+   "part": "body",
+   "hole": "wrist M2 #2 counterbore",
+   "size": "dia 4.4 from the front",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": "-",
+   "ok": true
+  },
+  {
+   "part": "body",
+   "hole": "wrist M2 #3 (+0,-7)",
+   "size": "dia 2.4 through",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 19.472,
+   "ok": true
+  },
+  {
+   "part": "body",
+   "hole": "wrist M2 #3 counterbore",
+   "size": "dia 4.4 from the front",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": "-",
+   "ok": true
+  },
+  {
+   "part": "body",
+   "hole": "link5 centre screw head",
+   "size": "dia 7 through",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": "-",
+   "ok": true
+  },
+  {
+   "part": "body",
+   "hole": "bracket bolt #1, +y cheek",
+   "size": "dia 3.4",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 39.164,
+   "ok": true
+  },
+  {
+   "part": "body",
+   "hole": "bracket bolt #1, -y cheek blind hole",
+   "size": "dia 3.4, blind",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 11.337,
+   "ok": true
+  },
+  {
+   "part": "body",
+   "hole": "bracket bolt #1 nut pocket (inner face)",
+   "size": "M3 hex 5.8 AF x 2.7",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": "-",
+   "ok": true
+  },
+  {
+   "part": "body",
+   "hole": "bracket bolt #1: outer face closed",
+   "size": "1 mm wall",
+   "open (0 = open)": 5.639,
+   "material round it (> 0)": "-",
+   "ok": true
+  },
+  {
+   "part": "body",
+   "hole": "bracket bolt #2, +y cheek",
+   "size": "dia 3.4",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 39.164,
+   "ok": true
+  },
+  {
+   "part": "body",
+   "hole": "bracket bolt #2, -y cheek blind hole",
+   "size": "dia 3.4, blind",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 11.337,
+   "ok": true
+  },
+  {
+   "part": "body",
+   "hole": "bracket bolt #2 nut pocket (inner face)",
+   "size": "M3 hex 5.8 AF x 2.7",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": "-",
+   "ok": true
+  },
+  {
+   "part": "body",
+   "hole": "bracket bolt #2: outer face closed",
+   "size": "1 mm wall",
+   "open (0 = open)": 5.639,
+   "material round it (> 0)": "-",
+   "ok": true
+  },
+  {
+   "part": "body",
+   "hole": "cover screw pilot #1",
+   "size": "dia 2.5 (M3 self-tapping)",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 34.998,
+   "ok": true
+  },
+  {
+   "part": "body",
+   "hole": "cover screw pilot #2",
+   "size": "dia 2.5 (M3 self-tapping)",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 34.998,
+   "ok": true
+  },
+  {
+   "part": "body",
+   "hole": "cover screw pilot #3",
+   "size": "dia 2.5 (M3 self-tapping)",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 47.497,
+   "ok": true
+  },
+  {
+   "part": "body",
+   "hole": "cover screw pilot #4",
+   "size": "dia 2.5 (M3 self-tapping)",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 47.497,
+   "ok": true
+  },
+  {
+   "part": "body",
+   "hole": "pivot M2 through the -y wall (servo's brass insert)",
+   "size": "dia 2.4 through",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 30.831,
+   "ok": true
+  },
+  {
+   "part": "body",
+   "hole": "plug window in the -y wall",
+   "size": "6.2 x 8.9",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": "-",
+   "ok": true
+  },
+  {
+   "part": "body",
+   "hole": "cable-tie slot",
+   "size": "3 x 1.8",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": "-",
+   "ok": true
+  },
+  {
+   "part": "body",
+   "hole": "servo room (real servo mesh in it)",
+   "size": "case + 0.3",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": "-",
+   "ok": true
+  },
+  {
+   "part": "cover",
+   "hole": "screw #1",
+   "size": "dia 3.4",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 14.878,
+   "ok": true
+  },
+  {
+   "part": "cover",
+   "hole": "screw #1 countersink",
+   "size": "90 deg, flat head flush",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": "-",
+   "ok": true
+  },
+  {
+   "part": "cover",
+   "hole": "screw #2",
+   "size": "dia 3.4",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 14.878,
+   "ok": true
+  },
+  {
+   "part": "cover",
+   "hole": "screw #2 countersink",
+   "size": "90 deg, flat head flush",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": "-",
+   "ok": true
+  },
+  {
+   "part": "cover",
+   "hole": "screw #3",
+   "size": "dia 3.4",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 14.878,
+   "ok": true
+  },
+  {
+   "part": "cover",
+   "hole": "screw #3 countersink",
+   "size": "90 deg, flat head flush",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": "-",
+   "ok": true
+  },
+  {
+   "part": "cover",
+   "hole": "screw #4",
+   "size": "dia 3.4",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 14.878,
+   "ok": true
+  },
+  {
+   "part": "cover",
+   "hole": "screw #4 countersink",
+   "size": "90 deg, flat head flush",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": "-",
+   "ok": true
+  },
+  {
+   "part": "cover",
+   "hole": "horn",
+   "size": "dia 20.4",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 109.414,
+   "ok": true
+  },
+  {
+   "part": "body",
+   "hole": "cover screw pilot #1: wall all round",
+   "size": "1.5 mm wall all round",
+   "open (0 = open)": "-",
+   "material round it (> 0)": 0.998,
+   "ok": true
+  },
+  {
+   "part": "cover",
+   "hole": "cover screw #1: wall all round",
+   "size": "1.0 mm wall all round",
+   "open (0 = open)": "-",
+   "material round it (> 0)": 1.0,
+   "ok": true
+  },
+  {
+   "part": "cover",
+   "hole": "cover screw #1 countersink: inside the tab",
+   "size": "0.3 mm wall all round",
+   "open (0 = open)": "-",
+   "material round it (> 0)": 1.0,
+   "ok": true
+  },
+  {
+   "part": "body",
+   "hole": "cover screw pilot #2: wall all round",
+   "size": "1.5 mm wall all round",
+   "open (0 = open)": "-",
+   "material round it (> 0)": 0.998,
+   "ok": true
+  },
+  {
+   "part": "cover",
+   "hole": "cover screw #2: wall all round",
+   "size": "1.0 mm wall all round",
+   "open (0 = open)": "-",
+   "material round it (> 0)": 1.0,
+   "ok": true
+  },
+  {
+   "part": "cover",
+   "hole": "cover screw #2 countersink: inside the tab",
+   "size": "0.3 mm wall all round",
+   "open (0 = open)": "-",
+   "material round it (> 0)": 1.0,
+   "ok": true
+  },
+  {
+   "part": "body",
+   "hole": "cover screw pilot #3: wall all round",
+   "size": "1.5 mm wall all round",
+   "open (0 = open)": "-",
+   "material round it (> 0)": 1.0,
+   "ok": true
+  },
+  {
+   "part": "cover",
+   "hole": "cover screw #3: wall all round",
+   "size": "1.0 mm wall all round",
+   "open (0 = open)": "-",
+   "material round it (> 0)": 1.0,
+   "ok": true
+  },
+  {
+   "part": "cover",
+   "hole": "cover screw #3 countersink: inside the tab",
+   "size": "0.3 mm wall all round",
+   "open (0 = open)": "-",
+   "material round it (> 0)": 1.0,
+   "ok": true
+  },
+  {
+   "part": "body",
+   "hole": "cover screw pilot #4: wall all round",
+   "size": "1.5 mm wall all round",
+   "open (0 = open)": "-",
+   "material round it (> 0)": 1.0,
+   "ok": true
+  },
+  {
+   "part": "cover",
+   "hole": "cover screw #4: wall all round",
+   "size": "1.0 mm wall all round",
+   "open (0 = open)": "-",
+   "material round it (> 0)": 1.0,
+   "ok": true
+  },
+  {
+   "part": "cover",
+   "hole": "cover screw #4 countersink: inside the tab",
+   "size": "0.3 mm wall all round",
+   "open (0 = open)": "-",
+   "material round it (> 0)": 1.0,
+   "ok": true
+  },
+  {
+   "part": "jaw",
+   "hole": "arm A centre (horn screw)",
+   "size": "dia 6.8",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 87.034,
+   "ok": true
+  },
+  {
+   "part": "jaw",
+   "hole": "arm A seat round the horn disc",
+   "size": "dia 19.7 x 1.2",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 46.036,
+   "ok": true
+  },
+  {
+   "part": "jaw",
+   "hole": "arm A M2 #1",
+   "size": "dia 2.4",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 23.529,
+   "ok": true
+  },
+  {
+   "part": "jaw",
+   "hole": "arm A M2 #1 counterbore",
+   "size": "dia 4.4 x 2",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": "-",
+   "ok": true
+  },
+  {
+   "part": "jaw",
+   "hole": "arm A M2 #2",
+   "size": "dia 2.4",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 23.529,
+   "ok": true
+  },
+  {
+   "part": "jaw",
+   "hole": "arm A M2 #2 counterbore",
+   "size": "dia 4.4 x 2",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": "-",
+   "ok": true
+  },
+  {
+   "part": "jaw",
+   "hole": "arm A M2 #3",
+   "size": "dia 2.4",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 23.529,
+   "ok": true
+  },
+  {
+   "part": "jaw",
+   "hole": "arm A M2 #3 counterbore",
+   "size": "dia 4.4 x 2",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": "-",
+   "ok": true
+  },
+  {
+   "part": "jaw",
+   "hole": "arm A M2 #4",
+   "size": "dia 2.4",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 23.529,
+   "ok": true
+  },
+  {
+   "part": "jaw",
+   "hole": "arm A M2 #4 counterbore",
+   "size": "dia 4.4 x 2",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": "-",
+   "ok": true
+  },
+  {
+   "part": "jaw",
+   "hole": "bar end pilot #1 (arm B)",
+   "size": "dia 2.5 x 8",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 61.663,
+   "ok": true
+  },
+  {
+   "part": "jaw",
+   "hole": "bar end pilot #2 (arm B)",
+   "size": "dia 2.5 x 8",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 61.663,
+   "ok": true
+  },
+  {
+   "part": "arm_b",
+   "hole": "pivot (rides on the bush)",
+   "size": "dia 5.4",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 70.522,
+   "ok": true
+  },
+  {
+   "part": "arm_b",
+   "hole": "screw to the bar #1",
+   "size": "dia 3.4",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 49.47,
+   "ok": true
+  },
+  {
+   "part": "arm_b",
+   "hole": "screw to the bar #2",
+   "size": "dia 3.4",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 49.47,
+   "ok": true
+  },
+  {
+   "part": "bush",
+   "hole": "M2 bore",
+   "size": "dia 2.4",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 42.19,
+   "ok": true
+  },
+  {
+   "part": "bracket",
+   "hole": "spine bolt #1",
+   "size": "dia 3.4",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 90.696,
+   "ok": true
+  },
+  {
+   "part": "bracket",
+   "hole": "spine bolt #2",
+   "size": "dia 3.4",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 90.696,
+   "ok": true
+  },
+  {
+   "part": "bracket",
+   "hole": "irc ring bore (pointer)",
+   "size": "dia 14.4",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 992.947,
+   "ok": true
+  },
+  {
+   "part": "bracket",
+   "hole": "irc front lip beam hole",
+   "size": "beam exit",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": "-",
+   "ok": true
+  },
+  {
+   "part": "bracket",
+   "hole": "irc ear screw at irc z 4",
+   "size": "dia 3.4 (irc)",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 64.93,
+   "ok": true
+  },
+  {
+   "part": "bracket",
+   "hole": "irc ear nut trap at irc z 4",
+   "size": "M3 hex (irc), -y ear",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": "-",
+   "ok": true
+  },
+  {
+   "part": "bracket",
+   "hole": "irc ear screw at irc z 16",
+   "size": "dia 3.4 (irc)",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": 64.93,
+   "ok": true
+  },
+  {
+   "part": "bracket",
+   "hole": "irc ear nut trap at irc z 16",
+   "size": "M3 hex (irc), -y ear",
+   "open (0 = open)": 0.0,
+   "material round it (> 0)": "-",
+   "ok": true
+  }
+ ]
+}

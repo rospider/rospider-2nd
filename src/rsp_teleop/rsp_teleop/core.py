@@ -79,21 +79,43 @@ class StopLatch:
         return changed
 
 
-# keyboard: one key press changes the command by one step; space / s = all zero
-KEY_STEPS = {
-    "w": (0.03, 0.0, 0.0), "x": (-0.03, 0.0, 0.0),
-    "a": (0.0, 0.02, 0.0), "d": (0.0, -0.02, 0.0),
-    "q": (0.0, 0.0, 0.1), "e": (0.0, 0.0, -0.1),
-}
+# keyboard, WASD (12/04, user request). Two modes:
+#   hold (default): the robot moves while a key is held and stops when it is let go. A terminal gives no
+#   "key up": a key counts as held while its auto-repeat keeps coming (hold_s after the last one).
+#     w / s  forward / backward      a / d  turn left / right      q / e  step left / right
+#     1 2 3  speed (40 / 70 / 100 % of the policy's range)        space  stop now
+#   step: every press changes the command by one step and it stays (the old key_teleop, WASD layout).
+KEY_DIRS = {"w": (1.0, 0.0, 0.0), "s": (-1.0, 0.0, 0.0), "a": (0.0, 0.0, 1.0), "d": (0.0, 0.0, -1.0),
+            "q": (0.0, 1.0, 0.0), "e": (0.0, -1.0, 0.0)}
+KEY_STEPS = {"w": (0.03, 0.0, 0.0), "s": (-0.03, 0.0, 0.0), "a": (0.0, 0.0, 0.1), "d": (0.0, 0.0, -0.1),
+             "q": (0.0, 0.02, 0.0), "e": (0.0, -0.02, 0.0)}
+LEVELS = {"1": 0.4, "2": 0.7, "3": 1.0}
+
+
+def _clip(v, limits):
+    lo, hi, vy, wz = limits
+    return (round(min(max(v[0], lo), hi), 3), round(min(max(v[1], -vy), vy), 3), round(min(max(v[2], -wz), wz), 3))
 
 
 def key_command(cmd, key: str, limits) -> tuple[float, float, float]:
-    """Next command after a key. limits = (vx min, vx max, |vy|, |wz|)."""
-    if key in (" ", "s"):
+    """step mode: next command after a key. limits = (vx min, vx max, |vy|, |wz|)."""
+    key = key.lower()
+    if key == " ":
         return (0.0, 0.0, 0.0)
     step = KEY_STEPS.get(key)
     if step is None:
         return tuple(cmd)
+    return _clip([c + s_ for c, s_ in zip(cmd, step)], limits)
+
+
+def hold_command(last_seen: dict, now: float, level: float, limits, hold_s: float = 0.6) -> tuple[float, float, float]:
+    """hold mode: the command from the keys seen within hold_s (key -> time of its last press or repeat).
+    Opposite keys cancel. Full speed = the policy's limit in that direction x level."""
     lo, hi, vy, wz = limits
-    v = [c + s for c, s in zip(cmd, step)]
-    return (round(min(max(v[0], lo), hi), 3), round(min(max(v[1], -vy), vy), 3), round(min(max(v[2], -wz), wz), 3))
+    d = [0.0, 0.0, 0.0]
+    for k, t in last_seen.items():
+        if now - t <= hold_s and k in KEY_DIRS:
+            d = [a + b for a, b in zip(d, KEY_DIRS[k])]
+    d = [max(-1.0, min(1.0, v)) for v in d]
+    v = (level * (d[0] * hi if d[0] > 0 else -d[0] * lo), level * d[1] * vy, level * d[2] * wz)
+    return _clip(v, limits)
