@@ -472,6 +472,34 @@ class RspScratchFlatVEnvCfg_PLAY(RspScratchFlatVEnvCfg):
         self.observations.policy.enable_corruption = False
         self.events.push_robot = None
         self.events.actuator_gains = None
+        if os.environ.get("RSP_EVAL_ROBUST") == "1":     # evaluate under the same disturbances (12/05)
+            self.observations.policy.enable_corruption = True
+            _robust_events(self)
+
+
+def _robust_events(cfg):
+    """Stronger disturbances from the environment (12/05, user: train with the robot's noise; board-plan.md 3):
+      RSP_PUSH="v,lo,hi"        push: base velocity +-v m/s in x and y every lo..hi s (default events: 0.1, 10..15)
+      RSP_GAINS="slo,shi,dlo,dhi" PD stiffness and damping scaled per reset (default 0.6..1.4, 0.5..2.0); a low
+                                stiffness is a servo that sags under the body's weight
+      RSP_MASS="lo,hi"          base mass added [kg] (default -0.3..0.3)
+    The events are rebuilt from walk_v2.EventCfg, so this also works on a PLAY config that set them to None."""
+    from .walk_v2 import EventCfg as _Ev
+    ev = _Ev()
+    if os.environ.get("RSP_PUSH"):
+        v, lo, hi = (float(x) for x in os.environ["RSP_PUSH"].split(","))
+        cfg.events.push_robot = ev.push_robot
+        cfg.events.push_robot.interval_range_s = (lo, hi)
+        cfg.events.push_robot.params = {"velocity_range": {"x": (-v, v), "y": (-v, v)}}
+    if os.environ.get("RSP_GAINS"):
+        slo, shi, dlo, dhi = (float(x) for x in os.environ["RSP_GAINS"].split(","))
+        cfg.events.actuator_gains = ev.actuator_gains
+        cfg.events.actuator_gains.params["stiffness_distribution_params"] = (slo, shi)
+        cfg.events.actuator_gains.params["damping_distribution_params"] = (dlo, dhi)
+    if os.environ.get("RSP_MASS"):
+        lo, hi = (float(x) for x in os.environ["RSP_MASS"].split(","))
+        cfg.events.add_base_mass = ev.add_base_mass
+        cfg.events.add_base_mass.params["mass_distribution_params"] = (lo, hi)
 
 
 @configclass
@@ -480,6 +508,7 @@ class RspScratchMixedV1EnvCfg(RspMixedV5EnvCfg):
         super().__post_init__()
         _scratch_action(self)
         _commanded_joint_obs(self)
+        _robust_events(self)
         old, r = self.rewards, RewardsCfg()
         r.swing_height.params.update(height=_f("RSP_SCR_CLEAR", 0.06), scale=0.02, at_least=True)
         r.flat_orientation.weight = -1.0
@@ -499,6 +528,9 @@ class RspScratchMixedV1EnvCfg_PLAY(RspScratchMixedV1EnvCfg):
         self.observations.policy.enable_corruption = False
         self.events.push_robot = None
         self.events.actuator_gains = None
+        if os.environ.get("RSP_EVAL_ROBUST") == "1":     # evaluate under the same disturbances (12/05)
+            self.observations.policy.enable_corruption = True
+            _robust_events(self)
 
 
 # ---- ordinary stairs (docs/design/scratch-plan.md section 9, user 11/21) -------------------------

@@ -68,6 +68,7 @@ from isaaclab.terrains.terrain_generator_cfg import TerrainGeneratorCfg  # noqa:
 from isaaclab_tasks.utils import parse_env_cfg  # noqa: E402
 from rospider_rl.terrains import STEP_WIDTH, TERRAIN_SIZE, RospiderSetStairsCfg  # noqa: E402
 from rsp_rl.tasks.walk_asset import EFFORT  # noqa: E402
+import eval_faults  # noqa: E402  (rl/scripts)
 from rsp_rl.tasks.walk_v3 import belly_clearance  # noqa: E402
 
 K, LO, HI = args.kind, args.lo, args.hi
@@ -129,12 +130,14 @@ cfg.scene.terrain.terrain_generator = TerrainGeneratorCfg(
 cfg.scene.terrain.max_init_terrain_level = 0 if noise_rows else args.rows - 1
 cfg.curriculum.terrain_levels = None
 cfg.episode_length_s = SECS + 2.0
-cfg.observations.policy.enable_corruption = os.environ.get("RSP_EVAL_NOISE", "") == "1"   # the training noise on the policy inputs
-cfg.events.push_robot = None
+# the training noise on the policy inputs; RSP_EVAL_ROBUST=1 (eval_faults.py) keeps it with pushes and gains
+cfg.observations.policy.enable_corruption = os.environ.get("RSP_EVAL_NOISE", "") == "1" or eval_faults.robust()
+if not eval_faults.robust():
+    cfg.events.push_robot = None
 cfg.terminations.base_too_low = None
 if getattr(cfg.terminations, "off_course", None) is not None:
     cfg.terminations.off_course = None
-if hasattr(cfg.events, "actuator_gains"):
+if hasattr(cfg.events, "actuator_gains") and not eval_faults.robust():
     cfg.events.actuator_gains = None
 c = cfg.commands.base_velocity
 c.ranges.lin_vel_x = (args.speed, args.speed)
@@ -150,8 +153,11 @@ if hasattr(c, "free_vy"):
 cfg.events.reset_base.params["pose_range"] = {"x": (-0.1, 0.1), "y": (-args.y0, args.y0), "yaw": (-args.yaw0, args.yaw0)}
 cfg.scene.base_ground = ContactSensorCfg(prim_path="{ENV_REGEX_NS}/Robot/base_link", history_length=1,
                                          filter_prim_paths_expr=["/World/ground/terrain/mesh"])
+FAULTS = eval_faults.cfg_faults(cfg) + eval_faults.cfg_legs(cfg, eval_faults.terrain_prim(cfg))
 env = gym.make(args.task, cfg=cfg)
 env_u = env.unwrapped
+FAULTS += eval_faults.env_faults(env_u)
+print("FAULTS", "; ".join(FAULTS) or "none", flush=True)
 
 sd = torch.load(args.ckpt, map_location="cuda:0", weights_only=False)["model_state_dict"]
 n_lin = sum(1 for k in sd if k.startswith("actor.") and k.endswith(".weight"))
@@ -196,6 +202,7 @@ BELLY = "belly_scanner" in env_u.scene.sensors.keys()     # RSP_CLEAR_SENSOR=1: 
 clr_min, clr_sum, clr_lt = z() + 1.0, z(), [z(), z(), z()]
 fell, ended, side, died = z(torch.bool), z(torch.bool), z(torch.bool), z(torch.bool)
 
+LEGS = eval_faults.LegStats(env_u)
 steps = int(SECS / env_u.step_dt)
 with torch.inference_mode():
     for k in range(steps):
@@ -220,6 +227,7 @@ with torch.inference_mode():
         pitch_sq += live.float() * torch.atan2(g[:, 0], -g[:, 2]).square()
         rate_sq += live.float() * robot.data.root_ang_vel_b[:, :2].square().sum(dim=1)
         fell |= live & (ground.data.force_matrix_w[:, 0, 0, :].norm(dim=-1) > 1.0)
+        LEGS.step(live)
         # highest a front foot got and highest the body got above the start floor, time the body touched
         foot_max = torch.where(live, torch.maximum(foot_max, robot.data.body_pos_w[:, front, 2].max(dim=1).values - z_feet0), foot_max)
         body_max = torch.where(live, torch.maximum(body_max, pos[:, 2] - z_feet0), body_max)
@@ -268,10 +276,13 @@ for i in range(args.rows):
           f"tau_rms={math.sqrt(f(tau_sq / tl)):.3f} roll_rms_deg={math.degrees(math.sqrt(f(roll_sq / tl))):.2f} "
           f"pitch_rms_deg={math.degrees(math.sqrt(f(pitch_sq / tl))):.2f} "
           f"front_foot_max_m={f(foot_max):.3f} body_max_m={f(body_max):.3f} body_touch_share={f(hit_t / tl):.3f} "
-          f"rate_rms_dps={math.degrees(math.sqrt(f(rate_sq / tl))):.1f} n={int(m.sum())} secs={SECS:.0f}")
+          f"rate_rms_dps={math.degrees(math.sqrt(f(rate_sq / tl))):.1f} n={int(m.sum())} secs={SECS:.0f}"
+          + LEGS.line(m, t_live, env_u.step_dt))
     if BELLY:
         print(f"CLEAR kind={K} value={val:.4f} clear_mean_m={f(clr_sum / tl):.3f} clear_min_m={f(clr_min):.3f} "
               f"share_lt1cm={f(clr_lt[0] / tl):.3f} share_lt2cm={f(clr_lt[1] / tl):.3f} share_lt3cm={f(clr_lt[2] / tl):.3f} "
               f"robots_lt1cm={f(clr_min < 0.01):.2f} robots_lt2cm={f(clr_min < 0.02):.2f}")
+if LEGS.on:
+    print("LEG_BODIES", LEGS.bodies())
 sys.stdout.flush()
 os._exit(0)

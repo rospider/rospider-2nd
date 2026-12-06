@@ -43,6 +43,7 @@ sys.path[:0] = [str(REPO / "third_party/rospider-rl/rl/source"), str(REPO / "rl/
 import rospider_rl  # noqa: E402,F401
 import rsp_rl.tasks  # noqa: E402,F401
 from isaaclab_tasks.utils import parse_env_cfg  # noqa: E402
+import eval_faults  # noqa: E402  (rl/scripts)
 
 # name, vx [m/s], vy, wz [rad/s]
 TESTS = [("stand", 0.0, 0.0, 0.0), ("fwd 0.10", 0.10, 0.0, 0.0), ("fwd 0.15", 0.15, 0.0, 0.0),
@@ -63,15 +64,19 @@ play = args.task if args.task.endswith("-Play") else args.task + "-Play"
 cfg = parse_env_cfg(play, device="cuda:0", num_envs=N)
 cfg.seed = args.seed
 cfg.episode_length_s = args.secs + 5.0
-cfg.events.push_robot = None
+if not eval_faults.robust():          # RSP_EVAL_ROBUST=1: keep pushes (eval_faults.py)
+    cfg.events.push_robot = None
 cfg.terminations.base_too_low = None    # compares the body with the mean foot height: ends prior-only runs
                                         # whenever a tripod is lifted; falls are judged below instead
 c = cfg.commands.base_velocity
 c.resampling_time_range = (1e6, 1e6)
 c.heading_command = False
 c.rel_standing_envs = 0.0
+FAULTS = eval_faults.cfg_faults(cfg) + eval_faults.cfg_legs(cfg, eval_faults.terrain_prim(cfg))
 env = gym.make(play, cfg=cfg)
 u = env.unwrapped
+FAULTS += eval_faults.env_faults(u)
+print("FAULTS", "; ".join(FAULTS) or "none", flush=True)
 dev = u.device
 robot = u.scene["robot"]
 act = u.action_manager.get_term("joint_pos")
@@ -105,6 +110,8 @@ vb_sum = torch.zeros(N, 2, device=dev)    # body-frame velocity: the quantity th
 tau_sq, roll_sq, pitch_sq, rate_sq = (torch.zeros(N, device=dev) for _ in range(4))
 rm = u.reward_manager
 term_sum = torch.zeros(N, len(rm.active_terms), device=dev)
+LEGS = eval_faults.LegStats(u)
+t_meas = torch.zeros(N, device=dev)
 for k in range(steps):
     err = torch.atan2(torch.sin(yaw_target - robot.data.heading_w), torch.cos(yaw_target - robot.data.heading_w))
     cmd[hold, 2] = (1.0 * err[hold]).clamp(-0.5, 0.5)
@@ -128,6 +135,8 @@ for k in range(steps):
         z = robot.data.root_pos_w[:, 2] - u.scene.env_origins[:, 2]
         tilt = torch.acos((-robot.data.projected_gravity_b[:, 2]).clamp(-1.0, 1.0))
         fell |= (z < 0.040) | (tilt > math.radians(45)) | term
+        LEGS.step(torch.ones(N, dtype=torch.bool, device=dev))
+        t_meas += 1.0
         vb_sum += robot.data.root_lin_vel_b[:, :2]
         g = robot.data.projected_gravity_b
         tau_sq += robot.data.applied_torque.square().mean(dim=1)
@@ -159,6 +168,12 @@ for g, (name, vx, vy, wz) in enumerate(TESTS):
           f"{math.degrees(math.sqrt((roll_sq[s] / (steps - warm)).mean().item())):5.2f} "
           f"{math.degrees(math.sqrt((pitch_sq[s] / (steps - warm)).mean().item())):5.2f} "
           f"{math.degrees(math.sqrt((rate_sq[s] / (steps - warm)).mean().item())):6.1f}")
+if LEGS.on:
+    for g, (name, *_r) in enumerate(TESTS):
+        m = torch.zeros(N, dtype=torch.bool, device=dev)
+        m[g * P:(g + 1) * P] = True
+        print(f"LEGS {name:14s}" + LEGS.line(m, t_meas, dt))
+    print("LEG_BODIES", LEGS.bodies())
 print("vx / vy m/s = displacement along / across the STARTING heading over the run (wrong for arcs and turns: "
       "the heading changes); vx / vy body = mean velocity in the body frame, what the command asks for")
 print("tau rms = RMS joint torque [N.m]; roll / pitch = RMS angle [deg]; rate = RMS roll/pitch rate [deg/s]")

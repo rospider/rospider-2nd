@@ -123,6 +123,34 @@ class ResidualTripodAction(JointPositionAction):
         # jumps or ramps as before; only the simulator's joint velocity limit of 5.82 applies).
         lo, hi = (float(v) for v in (os.environ.get("RSP_SERVO_VEL") or "0,0").split(","))
         self._svel = (lo, hi)
+        # Deadband and whole pulses (12/05, user: train with the robot's servo noise). The bus servos take
+        # whole pulses (0.24 deg, RSP_SERVO_PULSE [rad], 0 = off) and did not move for 1-2 pulse steps
+        # (deadband about 2-3 pulses, 2026-11-17 measurement 14). RSP_SERVO_DEADBAND = largest deadband
+        # [rad], drawn per environment at reset from 0..that: while the joint is within it of its target the
+        # servo does not push (the PD target is the joint's own position), so the joint can sag under
+        # the body's weight until it is that far off.
+        self._pulse = _f("RSP_SERVO_PULSE", 0.0)
+        self._db_max = _f("RSP_SERVO_DEADBAND", 0.0)
+        self._db = torch.zeros(self.num_envs, 1, device=dev)
+        # Joints that do not follow the command (12/05, after the r1/r1n comparison: r1n lost more than r1
+        # with a frozen tibia servo, and r1n/r1c more with offsets + holding deadband + 16 Hz + low friction
+        # together; scratch-plan.md 6.7). Tried in r1n2, which got worse in normal conditions. All off by default:
+        #   RSP_SERVO_DB_LATCH="lo,hi" [rad]  a holding deadband per environment and joint: once the target is
+        #                     within the band of the joint, the target stays where the joint was (the gearbox
+        #                     holds) until the command leaves the band (as eval_faults.py RSP_EVAL_DB_LATCH)
+        #   RSP_JOINT_OFFSET=deg  a zero offset per environment and joint, uniform +-deg, drawn at reset
+        #   RSP_DEAD_P=p      share of episodes in which one random joint holds its stance angle (no
+        #                     commands reach it, as ID 1 on 11/17)
+        # The policy observes the commanded joints (RSP_OBS_CMD=1), so it cannot see any of these.
+        lat = [float(v) for v in (os.environ.get("RSP_SERVO_DB_LATCH") or "0,0").split(",")]
+        self._latch = (lat[0], lat[1])
+        self._ldb = torch.zeros(self.num_envs, n, device=dev)
+        self._lhold = torch.zeros(self.num_envs, n, device=dev)
+        self._lon = torch.zeros(self.num_envs, n, dtype=torch.bool, device=dev)
+        self._off_max = math.radians(_f("RSP_JOINT_OFFSET", 0.0))
+        self._off = torch.zeros(self.num_envs, n, device=dev)
+        self._dead_p = _f("RSP_DEAD_P", 0.0)
+        self._dead = torch.full((self.num_envs,), -1, dtype=torch.long, device=dev)
         self._vmax = torch.full((self.num_envs, 1), hi, device=dev)
         self._vel_last = torch.zeros(self.num_envs, n, device=dev)
         self._vel_fresh = torch.ones(self.num_envs, dtype=torch.bool, device=dev)
@@ -158,6 +186,17 @@ class ResidualTripodAction(JointPositionAction):
         if self._clock_hz[1] > 0:
             self._freq[ids] = self._clock_hz[0] + (self._clock_hz[1] - self._clock_hz[0]) * torch.rand(k, device=self.device)
         self._vmax[ids] = self._svel[0] + (self._svel[1] - self._svel[0]) * torch.rand(k, 1, device=self.device)
+        if self._db_max > 0:
+            self._db[ids] = self._db_max * torch.rand(k, 1, device=self.device)
+        if self._latch[1] > 0:
+            self._ldb[ids] = self._latch[0] + (self._latch[1] - self._latch[0]) * torch.rand(
+                k, self._ldb.shape[1], device=self.device)
+            self._lon[ids] = False
+        if self._off_max > 0:
+            self._off[ids] = (2 * torch.rand(k, self._off.shape[1], device=self.device) - 1) * self._off_max
+        if self._dead_p > 0:
+            pick = torch.randint(0, self._off.shape[1], (k,), device=self.device)
+            self._dead[ids] = torch.where(torch.rand(k, device=self.device) < self._dead_p, pick, -1)
         if self._blackout_p > 0:
             self.scan_black[ids] = torch.rand(k, device=self.device) < self._blackout_p
         if self._delay_max > 0:
@@ -212,7 +251,8 @@ class ResidualTripodAction(JointPositionAction):
             self._sub = 0
 
     def apply_actions(self):
-        if not self.ramp and self._svel[1] <= 0:
+        if (not self.ramp and self._svel[1] <= 0 and self._pulse <= 0 and self._db_max <= 0 and self._latch[1] <= 0
+                and self._off_max <= 0 and self._dead_p <= 0):
             return super().apply_actions()
         target = self._processed_actions
         if self.ramp:
@@ -226,6 +266,26 @@ class ResidualTripodAction(JointPositionAction):
             step = self._vmax * self._env.physics_dt
             target = self._vel_last + torch.maximum(torch.minimum(target - self._vel_last, step), -step)
             self._vel_last = target
+        if self._pulse > 0:
+            target = torch.round(target / self._pulse) * self._pulse
+        if self._db_max > 0:
+            pos = self._asset.data.joint_pos[:, self._joint_ids]
+            target = torch.where((target - pos).abs() < self._db, pos, target)
+        if self._off_max > 0:
+            target = target + self._off
+        if self._latch[1] > 0:
+            pos = self._asset.data.joint_pos[:, self._joint_ids]
+            in_band = (target - pos).abs() < self._ldb
+            start = in_band & ~self._lon
+            self._lhold = torch.where(start, pos, self._lhold)
+            self._lon = torch.where(self._lon, (target - self._lhold).abs() <= self._ldb, in_band)
+            target = torch.where(self._lon, self._lhold, target)
+        if self._dead_p > 0:
+            rows = (self._dead >= 0).nonzero(as_tuple=True)[0]
+            if rows.numel():
+                stance = self._asset.data.default_joint_pos[:, self._joint_ids]
+                target = target.clone()
+                target[rows, self._dead[rows]] = stance[rows, self._dead[rows]]
         self._asset.set_joint_position_target(target, joint_ids=self._joint_ids)
 
     def phase_obs(self) -> torch.Tensor:

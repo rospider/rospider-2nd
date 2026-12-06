@@ -16,6 +16,9 @@ publishes /clock).
        8 values: age [s before the end of the tick], gyro in the body (3), orientation w x y z (4)
      per lidar turn  b"RSPS" + float32 age of the last beam, time between beams, time of a turn,
        then the ranges in counter-clockwise order (inf = no return, nan = cut out)
+     every tick  b"RSPT" + uint32 tick + float64 sim time + float32[]: joint torque [N m] of the actuator
+       model (Isaac Lab applied_torque: PD estimate, clipped to the effort limit), legs in action order,
+       then the arm joints (arm_names); for the dashboard's motor map (rsp_dashboard, 12/04)
      every 50 ticks  b"RSPH" + JSON: dt, joint names, lidar position and range, room, start, real
   receives on 127.0.0.1:47002:
      b"RSPC" + float32 vx, vy, wz + uint8 flag (1 = stop the simulator and write the files)
@@ -529,6 +532,10 @@ while k * dt < args.max_secs and not stop:
     tx.sendto(b"RSP1" + struct.pack("<Id", k, k * dt) + vec.tobytes(), DEST)
     if ARM_IDS:
         tx.sendto(b"RSPJ" + struct.pack("<Id", k, k * dt) + d.joint_pos[0, ARM_IDS].cpu().numpy().astype(np.float32).tobytes(), DEST)
+    tq = d.applied_torque[0, LEG_IDS]
+    if ARM_IDS:
+        tq = torch.cat([tq, d.applied_torque[0, ARM_IDS]])
+    tx.sendto(b"RSPT" + struct.pack("<Id", k, k * dt) + tq.cpu().numpy().astype(np.float32).tobytes(), DEST)
     for t_scan, r in S["scans"]:
         n_b = len(r)
         inc = 1.0 / (LIDAR_HZ * n_b) if ROLL else 0.0

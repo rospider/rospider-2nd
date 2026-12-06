@@ -11,6 +11,8 @@
 # without the map (512 robots, seed 7). Output: data/outputs/scratch_stairs/.
 cd "$(dirname "$0")/../.."
 NAME="$1"; START="$2"; IT="${3:-1500}"; shift 3 2>/dev/null || shift $#
+TRAIN_ENV=("$@")   # the run's own conditions: the evaluations below use them too (12/05: before, ev() saw only
+                   # its own arguments, so r1n's stair checks ran without RSP_OBS_CMD / delay / servo model)
 OUT=data/outputs/scratch_stairs
 C=/home/dev/rospider
 LOGS=data/logs/rsl_rl/rsp_scratch_mixed_v1
@@ -34,16 +36,17 @@ if [ ! -f $OUT/$NAME.pt ]; then
   cp "$new" $OUT/$NAME.pt
   say "$NAME: $(grep -aoE 'Mean action noise std: *[0-9.]+' $OUT/train_$NAME.log | tail -1), from $new"
 fi
+if [ "${NOEVAL:-0}" = 1 ]; then say "$NAME: NOEVAL=1, no evaluations (tools/robust_check.sh)"; touch $OUT/$NAME.done; exit 0; fi
 for mode in "" "--more"; do
   # shellcheck disable=SC2086
-  env $COMMON RSP_SCAN_DROP=0.1 "$@" ./rospider rl rl/scripts/eval_flat.py --ckpt $C/$OUT/$NAME.pt --task Rsp-ScratchFlatV-v1 \
+  env $COMMON RSP_SCAN_DROP=0.1 "${TRAIN_ENV[@]}" ./rospider rl rl/scripts/eval_flat.py --ckpt $C/$OUT/$NAME.pt --task Rsp-ScratchFlatV-v1 \
     --per 128 $mode > $OUT/flat${mode#-}_$NAME.log 2>&1
   grep -a -A 18 '^command ' $OUT/flat${mode#-}_$NAME.log > $OUT/flat${mode#-}_$NAME.txt
 done
 ev() {  # label lo hi rows env...
   local label="$1" lo="$2" hi="$3" rows="$4"; shift 4
   # shellcheck disable=SC2086
-  env $COMMON RSP_SCAN_DROP=0.1 "$@" ./rospider rl rl/scripts/eval_terrain.py --ckpt $C/$OUT/$NAME.pt --task Rsp-ScratchMixed-v1-Play \
+  env $COMMON RSP_SCAN_DROP=0.1 "${TRAIN_ENV[@]}" "$@" ./rospider rl rl/scripts/eval_terrain.py --ckpt $C/$OUT/$NAME.pt --task Rsp-ScratchMixed-v1-Play \
     --kind set --lo "$lo" --hi "$hi" --rows "$rows" --per_level 512 > $OUT/set_${label}_$NAME.log 2>&1
   grep -a '^RESULT' $OUT/set_${label}_$NAME.log | sed "s/^/$label /" >> $OUT/set_$NAME.txt
 }
