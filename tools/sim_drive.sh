@@ -6,6 +6,10 @@
 #                     before the weld sign) or any sim_live --start value "dx,dy,yaw[,dz]"
 #     room:           the room with the stairs
 #   GUI=0 VIDEO=1 tools/sim_drive.sh   no window (no display): record data/videos/drive_<time>.mp4 instead
+#   UI=web tools/sim_drive.sh          drive from the control page http://localhost:8080 (rsp_dashboard:
+#                                      motor map with the simulator's joint torques, lidar, IMU, E-STOP)
+#                                      instead of the keyboard in this terminal
+#   CAM=1                              also the arm camera (site scene only; the page shows it, ~1 GB more GPU)
 #
 # Starts: the simulator (Isaac container, its window follows the robot), sim_bridge (ROS container,
 # background), and key_teleop in this terminal:
@@ -26,6 +30,12 @@ case "$START" in
   *)    ST="$START" ;;
 esac
 SCENE_ENV=""; [ "$SCENE" = site ] && SCENE_ENV="RSP_SCENE=site RSP_SITE_ROBOT=1"
+UI="${UI:-keys}"; CAM="${CAM:-0}"
+if [ "$CAM" = 1 ]; then
+  [ "$SCENE" = site ] || { echo "CAM=1 needs the site scene (the arm camera is on the site robot)"; exit 1; }
+  SCENE_ENV="$SCENE_ENV RSP_ARM_CAM=1"
+fi
+if [ "$UI" = web ] && ss -ltn 2>/dev/null | grep -q ':8080 '; then echo "port 8080 is taken (another dashboard?)"; exit 1; fi
 STAMP=$(date +%m%d_%H%M)
 LOG=data/outputs/nav/drive_${STAMP}_sim.log
 VID=""; [ "${VIDEO:-0}" = 1 ] && VID="--video $C/data/videos/drive_${STAMP}.mp4"
@@ -38,10 +48,14 @@ for _ in $(seq 1 150); do grep -aq "^LIVE " "$LOG" 2>/dev/null && break; sleep 2
 grep -aq "^LIVE " "$LOG" || { echo "the simulator did not start:"; grep -a "Traceback" -A8 "$LOG" | tail -12; exit 1; }
 
 BRIDGE=rsp-drive-bridge
+CAMERA=rsp-drive-camera
+PAGE=rsp-drive-dashboard
 cleanup() {
   # the simulator's stop flag straight to its command port (docker stop does not let the bridge send it)
   python3 -c 'import socket, struct; socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"RSPC" + struct.pack("<3fB", 0, 0, 0, 1), ("127.0.0.1", 47002))' || true
   docker stop -t 5 "$BRIDGE" >/dev/null 2>&1 || true
+  docker stop -t 2 "$CAMERA" >/dev/null 2>&1 || true
+  docker stop -t 2 "$PAGE" >/dev/null 2>&1 || true     # run with -T: Ctrl-C ends compose, not the container (12/04)
   echo "stopped: the simulator writes its files and ends"
 }
 trap cleanup EXIT
@@ -51,6 +65,19 @@ trap cleanup EXIT
 # (the log path is absolute: this subshell is in docker/; a relative one made the redirection fail and the
 # bridge never started, first test 12/04)
 for _ in $(seq 1 30); do grep -aq "simulator" "$REPO/data/outputs/nav/drive_${STAMP}_bridge.log" 2>/dev/null && break; sleep 1; done
-echo "keyboard: this terminal. w/s forward/back, a/d turn, q/e sideways, 1 2 3 speed, space stop, Ctrl-C quit"
-(cd docker && docker compose --profile isaac run --rm ros bash -lc \
-   "source $C/ws/install/setup.bash && ros2 run rsp_teleop key_teleop --ros-args -r __ns:=/rsp -r cmd_vel_teleop:=/cmd_vel")
+if [ "$CAM" = 1 ]; then
+  (cd docker && docker compose --profile isaac run --rm -T --name "$CAMERA" ros bash -lc \
+     "source $C/ws/install/setup.bash && ros2 run rsp_sim_io sim_camera --ros-args -r __ns:=/rsp" \
+     > "$REPO/data/outputs/nav/drive_${STAMP}_camera.log" 2>&1 &)
+fi
+if [ "$UI" = web ]; then
+  echo "control page: http://localhost:8080  (W A S D, Q E, 1 2 3, Space stop, Esc E-STOP). Ctrl-C here quits"
+  # the simulator has no cmd_gate: the page drives /cmd_vel itself, and its E-STOP holds that at zero
+  (cd docker && docker compose --profile isaac run --rm -T --name "$PAGE" ros bash -lc \
+     "source $C/ws/install/setup.bash && ros2 run rsp_dashboard dashboard --ros-args -r __ns:=/rsp -r scan:=scan_raw \
+      -p cmd_topic:=/cmd_vel -p arm_states:=arm_joint_states -p image_topic:=/rsp/depth_cam/rgb/image_raw")
+else
+  echo "keyboard: this terminal. w/s forward/back, a/d turn, q/e sideways, 1 2 3 speed, space stop, Ctrl-C quit"
+  (cd docker && docker compose --profile isaac run --rm ros bash -lc \
+     "source $C/ws/install/setup.bash && ros2 run rsp_teleop key_teleop --ros-args -r __ns:=/rsp -r cmd_vel_teleop:=/cmd_vel")
+fi

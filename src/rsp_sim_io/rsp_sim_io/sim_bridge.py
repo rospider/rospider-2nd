@@ -6,7 +6,7 @@ velocity command back. Topics are the ones of room_replay, so the same stack run
   outputs  scan_raw (sensor_msgs/LaserScan, frame lidar_frame; one per lidar turn the simulator sends,
            every `scan_every`-th; stamped with the time of its last beam, time_increment between beams)
            imu (sensor_msgs/Imu in base_link; every sample of the tick, each with its own time), joint_states (the joint targets sent; `joints: true`
-           = the true angles), gait_phase (std_msgs/Float32)
+           = the true angles; effort = the simulator's joint torque [N m] of the tick before, RSPT), gait_phase (std_msgs/Float32)
            cmd_vel (geometry_msgs/Twist): the command the simulator applied in that tick
            truth (nav_msgs/Odometry, frame `truth`: position relative to the simulator's env
            origin; no TF), TF base_link -> lidar_frame (static)
@@ -75,7 +75,7 @@ class SimBridge(Node):
         self.every, self.true_joints = int(g("scan_every")), g("joints") == "true"
         self.limits, self.dead, self.timeout = list(g("limits")), list(g("dead")), float(g("cmd_timeout"))
         self.stop_sim = bool(g("stop_sim"))
-        self.info = None
+        self.info, self.effort = None, None
         self.cmd, self.cmd_time = (0.0, 0.0, 0.0), None
         self.ticks, self.last_tick, self.lost = 0, None, 0
         self.t_tick, self.scans = None, 0
@@ -170,7 +170,12 @@ class SimBridge(Node):
                 js.header.stamp = Time(seconds=T0 + t_sim + float(self.info["dt"])).to_msg()   # the tick's end, as RSP1 and the camera
                 js.name = list(self.info["arm_names"])
                 js.position = [float(q) for q in np.frombuffer(data[16:], dtype=np.float32)]
+                n, na = len(self.info["joint_names"]), len(js.name)
+                if self.effort is not None and len(self.effort) >= n + na:
+                    js.effort = [float(q) for q in self.effort[n:n + na]]
                 self.pub_arm.publish(js)
+            elif data[:4] == b"RSPT":                 # joint torques (legs, then arm), for the dashboard
+                self.effort = np.frombuffer(data[16:], dtype=np.float32)
 
     def _stamp(self, age: float):
         return (self.t_tick - Duration(nanoseconds=int(max(age, 0.0) * 1e9))).to_msg()
@@ -209,6 +214,8 @@ class SimBridge(Node):
         js = JointState()
         js.header.stamp, js.name = stamp, self.info["joint_names"]
         js.position = [float(q) for q in (true if self.true_joints else sent)]
+        if self.effort is not None and len(self.effort) >= n:
+            js.effort = [float(q) for q in self.effort[:n]]
         self.pub_joint.publish(js)
         self.pub_phase.publish(Float32(data=float(phase)))
         c = Twist()

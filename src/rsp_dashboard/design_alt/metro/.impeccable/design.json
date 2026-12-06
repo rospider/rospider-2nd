@@ -1,0 +1,374 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-06T06:21:34+00:00",
+  "title": "Design System: ROSpider 조종 (rsp_dashboard)",
+  "extensions": {
+    "colorMeta": {
+      "navy": {
+        "role": "neutral",
+        "displayName": "Sign Navy",
+        "canonical": "#1d2b44",
+        "oklch": "oklch(28.9% 0.050 261.4)",
+        "tonalRamp": [
+          "#060b16",
+          "#18243a",
+          "#31405a",
+          "#4e5e7a",
+          "#6d7e9c",
+          "#8d9fbe",
+          "#bdc8db",
+          "#ebeff4"
+        ]
+      },
+      "line-1-blue": {
+        "role": "primary",
+        "displayName": "Line 1 Blue",
+        "canonical": "#0052a4",
+        "oklch": "oklch(44.7% 0.149 255.4)",
+        "tonalRamp": [
+          "#000b1f",
+          "#00234c",
+          "#003e7f",
+          "#115caf",
+          "#407ecc",
+          "#74a1dc",
+          "#afcaec",
+          "#e7effa"
+        ]
+      },
+      "line-2-green": {
+        "role": "primary",
+        "displayName": "Line 2 Green",
+        "canonical": "#00a84d",
+        "oklch": "oklch(63.9% 0.176 150.0)",
+        "tonalRamp": [
+          "#001200",
+          "#003200",
+          "#005600",
+          "#00761a",
+          "#00983e",
+          "#4fb76c",
+          "#a1d7ab",
+          "#e4f3e6"
+        ]
+      },
+      "line-4-sky": {
+        "role": "secondary",
+        "displayName": "Line 4 Sky",
+        "canonical": "#00a5de",
+        "oklch": "oklch(67.8% 0.139 232.2)",
+        "tonalRamp": [
+          "#000d21",
+          "#002950",
+          "#00477b",
+          "#00689d",
+          "#0089c1",
+          "#30abe1",
+          "#97d0ef",
+          "#e1f1fb"
+        ]
+      },
+      "line-5-purple": {
+        "role": "tertiary",
+        "displayName": "Line 5 Purple",
+        "canonical": "#996cac",
+        "oklch": "oklch(60.1% 0.107 315.5)",
+        "tonalRamp": [
+          "#110616",
+          "#31183b",
+          "#532d63",
+          "#744986",
+          "#9669a8",
+          "#b28fc1",
+          "#d3bfdc",
+          "#f2ecf5"
+        ]
+      },
+      "bad-fill": {
+        "role": "state",
+        "displayName": "Danger Red",
+        "canonical": "#d7261e",
+        "oklch": "oklch(56.7% 0.212 28.8)",
+        "tonalRamp": [
+          "#220000",
+          "#510000",
+          "#860000",
+          "#b70000",
+          "#db392d",
+          "#eb7768",
+          "#f9b3a9",
+          "#ffe9e5"
+        ]
+      },
+      "warn-fill": {
+        "role": "state",
+        "displayName": "Caution Amber",
+        "canonical": "#f2a900",
+        "oklch": "oklch(78.5% 0.164 77.6)",
+        "tonalRamp": [
+          "#220000",
+          "#4b0500",
+          "#6c2a00",
+          "#8e4b00",
+          "#b16c00",
+          "#d58e00",
+          "#f6bc5e",
+          "#fdecd3"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Rule",
+        "canonical": "#d3dae3",
+        "oklch": "oklch(88.6% 0.015 254.6)",
+        "tonalRamp": [
+          "#070b11",
+          "#1f242b",
+          "#3b4047",
+          "#585e66",
+          "#787e86",
+          "#989fa8",
+          "#c1c8d1",
+          "#eceff3"
+        ]
+      },
+      "ink-2": {
+        "role": "neutral",
+        "displayName": "Ink 2",
+        "canonical": "#44536a",
+        "oklch": "oklch(43.9% 0.043 258.8)",
+        "tonalRamp": [
+          "#080b11",
+          "#1d2430",
+          "#344053",
+          "#4f5e76",
+          "#6f7e95",
+          "#949fb1",
+          "#c1c8d2",
+          "#eceff2"
+        ]
+      },
+      "screen": {
+        "role": "neutral",
+        "displayName": "Camera Screen",
+        "canonical": "#0f1828",
+        "oklch": "oklch(20.9% 0.035 261.4)",
+        "tonalRamp": [
+          "#060b16",
+          "#1b2435",
+          "#364052",
+          "#535e72",
+          "#727e92",
+          "#939fb5",
+          "#bdc8da",
+          "#ebeff4"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "estop": {
+        "displayName": "E-stop",
+        "purpose": "Emergency stop label only."
+      },
+      "station-here": {
+        "displayName": "Current station",
+        "purpose": "Name of the station the robot is at; brand name."
+      },
+      "station": {
+        "displayName": "Station",
+        "purpose": "Other station names on the route line."
+      },
+      "tile-value": {
+        "displayName": "Tile value",
+        "purpose": "Live numbers in the sign band."
+      },
+      "plate": {
+        "displayName": "Sign plate",
+        "purpose": "Region headings."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Base text, alert titles, route notes."
+      },
+      "small": {
+        "displayName": "Small",
+        "purpose": "Station sub-lines, alert explanations, switch options, camera tags."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Tile labels, table, legend, key captions, badges, hints."
+      },
+      "log": {
+        "displayName": "Log",
+        "purpose": "Log lines only."
+      }
+    },
+    "shadows": [
+      {
+        "name": "key-lift",
+        "value": "0 1px 2px rgba(29,43,68,.12)",
+        "purpose": "Drive keys at rest; removed when held or locked."
+      },
+      {
+        "name": "here-ring",
+        "value": "0 0 0 3px #1d2b44",
+        "purpose": "Navy ring around the current station's dot."
+      }
+    ],
+    "motion": [
+      {
+        "name": "route-run",
+        "value": "background-position 28px per 0.7s linear infinite",
+        "purpose": "Dashed segment travelling toward the destination station while a mode change runs (reversed when settling). The only ambient motion."
+      },
+      {
+        "name": "estop-alarm",
+        "value": "1s infinite, white to #ffe0dc",
+        "purpose": "Engaged emergency stop pulse."
+      },
+      {
+        "name": "station-ping",
+        "value": "0.35s x3, border line 1 blue, scale 1.3",
+        "purpose": "Points at the stations that turn walking on when a drive key is pressed while walking is off."
+      },
+      {
+        "name": "station-hover",
+        "value": "transform .2s cubic-bezier(.2,.8,.2,1)",
+        "purpose": "Station dot grows to 1.18x on hover."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "prefers-reduced-motion: reduce",
+        "purpose": "route-run, estop-alarm and station-ping stop."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "one-column",
+        "value": "1000px"
+      },
+      {
+        "name": "one-screen-min",
+        "value": "1280x720"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Sign band with tiles and emergency stop",
+      "kind": "nav",
+      "refersTo": "sign-band",
+      "description": "Navy overhead sign: brand, status pill, label/value tiles, emergency stop flush right.",
+      "html": "<header class=\"ds-band\"><div class=\"ds-brand\"><b>ROSpider</b><span class=\"ds-pill ds-warn\">주의</span></div><div class=\"ds-tile\"><span class=\"ds-k\">배터리</span><span class=\"ds-v ds-v-warn\">10.9 V · 29%</span></div><div class=\"ds-tile\"><span class=\"ds-k\">자세</span><span class=\"ds-v ds-v-ok\">수평</span></div><span style=\"flex:1\"></span><button class=\"ds-estop\">비상 정지<small>Esc</small></button></header>",
+      "css": ":host{--navy:#1d2b44;--navy2:#2a3a57;--ink:#1d2b44;--ink2:#44536a;--ink3:#5f6b7e;--on-navy:#fff;--on-navy2:#b8c4d8;--wall:#fff;--rule:#d3dae3;--rule2:#b9c3cf;--well:#f3f5f8;--l1:#0052a4;--l2:#00a84d;--l2-soft:#a8dcbd;--l4:#00a5de;--l5:#996cac;--ok:#00773a;--warn:#8a5800;--bad:#c21f18;--warn-fill:#f2a900;--bad-fill:#d7261e;--ok-n:#63d993;--warn-n:#ffc94d;--bad-n:#ff8a7f;font-family:system-ui, \"Noto Sans KR\", \"Apple SD Gothic Neo\", \"Malgun Gothic\", sans-serif;font-variant-numeric:tabular-nums;color:var(--ink)}.ds-band{display:flex;align-items:stretch;background:var(--navy);color:var(--on-navy);padding-left:16px}.ds-brand{display:flex;align-items:center;gap:12px;padding-right:18px;border-right:1px solid var(--navy2)}.ds-brand b{font-size:20px}.ds-pill{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700;padding:2px 10px 2px 8px;border-radius:99px;background:#fff;color:var(--ink)}.ds-pill::before{content:'';width:9px;height:9px;border-radius:50%;background:var(--warn-fill)}.ds-tile{display:flex;flex-direction:column;justify-content:center;min-width:118px;padding:7px 14px;border-left:1px solid var(--navy2)}.ds-k{color:var(--on-navy2);font-size:11px}.ds-v{font-size:16px;font-weight:700}.ds-v-ok{color:var(--ok-n)}.ds-v-warn{color:var(--warn-n)}.ds-estop{min-width:178px;border:0;background:var(--bad-fill);color:#fff;font:800 21px/1.2 inherit;letter-spacing:.02em;padding:6px 20px;cursor:pointer}.ds-estop small{display:block;font-size:11px;font-weight:500;letter-spacing:0}.ds-estop:hover{background:#b81d16}.ds-estop:focus-visible{outline:3px solid #fff;outline-offset:-5px}"
+    },
+    {
+      "name": "Route line",
+      "kind": "custom",
+      "refersTo": "station",
+      "description": "The robot's modes as metro stations: current ringed with 이번 역, next badged, closed dimmed with its reason; a moving dashed segment while a mode change runs.",
+      "html": "<div class=\"ds-line\"><span class=\"ds-seg\" style=\"left:12.5%\"></span><span class=\"ds-seg ds-moving\" style=\"left:37.5%\"></span><span class=\"ds-seg\" style=\"left:62.5%\"></span><button class=\"ds-stn ds-caution\"><span class=\"ds-dot\"><i></i></span><b>힘 빠짐</b><small>로봇을 받친 뒤 (확인)</small></button><button class=\"ds-stn ds-here\" disabled><span class=\"ds-dot\"><i></i></span><b>기본자세<em>이번 역</em></b><small>서 있음</small></button><button class=\"ds-stn ds-next\"><span class=\"ds-dot\"><i></i></span><b>평지 보행<em>다음 역</em></b><small>보통 속도</small></button><button class=\"ds-stn ds-closed\" disabled><span class=\"ds-dot\"><i></i></span><b>계단 보행</b><small>먼저 평지 보행</small></button></div>",
+      "css": ":host{--navy:#1d2b44;--navy2:#2a3a57;--ink:#1d2b44;--ink2:#44536a;--ink3:#5f6b7e;--on-navy:#fff;--on-navy2:#b8c4d8;--wall:#fff;--rule:#d3dae3;--rule2:#b9c3cf;--well:#f3f5f8;--l1:#0052a4;--l2:#00a84d;--l2-soft:#a8dcbd;--l4:#00a5de;--l5:#996cac;--ok:#00773a;--warn:#8a5800;--bad:#c21f18;--warn-fill:#f2a900;--bad-fill:#d7261e;--ok-n:#63d993;--warn-n:#ffc94d;--bad-n:#ff8a7f;font-family:system-ui, \"Noto Sans KR\", \"Apple SD Gothic Neo\", \"Malgun Gothic\", sans-serif;font-variant-numeric:tabular-nums;color:var(--ink)}.ds-line{position:relative;display:grid;grid-template-columns:repeat(4,1fr);padding:8px 0;background:var(--wall)}.ds-seg{position:absolute;top:25px;height:8px;width:25%;background:var(--l2)}.ds-moving{background:repeating-linear-gradient(90deg,var(--l2) 0 14px,var(--l2-soft) 14px 28px);animation:ds-run .7s linear infinite}@keyframes ds-run{to{background-position-x:28px}}.ds-stn{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;border:0;background:none;padding:0 6px 3px;border-radius:6px;cursor:pointer;font:inherit;color:var(--ink)}.ds-dot{height:34px;display:flex;align-items:center}.ds-dot i{width:24px;height:24px;border-radius:50%;background:#fff;border:5px solid var(--l2);transition:transform .2s cubic-bezier(.2,.8,.2,1)}.ds-stn b{font-size:18px;letter-spacing:-.01em}.ds-stn small{font-size:12px;color:var(--ink2)}.ds-stn em{font-style:normal;margin-left:6px;font-size:11px;font-weight:700;padding:1px 6px;border-radius:4px;vertical-align:3px}.ds-here em{background:var(--navy);color:#fff}.ds-next em{color:var(--l1);border:1px solid var(--l1);padding:0 5px}.ds-here b{font-size:20px}.ds-here .ds-dot i{width:32px;height:32px;border-width:7px;box-shadow:0 0 0 3px var(--navy)}.ds-caution .ds-dot i{border-color:var(--warn-fill)}.ds-closed b,.ds-closed small{color:var(--ink3)}.ds-closed b{font-weight:600}.ds-closed .ds-dot i{border-color:var(--rule2)}.ds-stn:disabled{cursor:default}.ds-stn:not(:disabled):hover{background:#eef4fb}.ds-stn:not(:disabled):hover .ds-dot i{transform:scale(1.18);border-color:var(--l1)}.ds-stn:focus-visible{outline:2px solid var(--l1);outline-offset:2px}@media (prefers-reduced-motion:reduce){.ds-moving{animation:none}}"
+    },
+    {
+      "name": "Region with sign plate",
+      "kind": "card",
+      "refersTo": "sign-plate",
+      "description": "Flush white region; heading is a sign plate with the subsystem's line-colour circle and 3px rule.",
+      "html": "<section class=\"ds-panel\" style=\"--lc:var(--l4)\"><h2>주변 (라이다, 위가 앞)<span class=\"ds-r\">실시간</span></h2><p>…</p></section>",
+      "css": ":host{--navy:#1d2b44;--navy2:#2a3a57;--ink:#1d2b44;--ink2:#44536a;--ink3:#5f6b7e;--on-navy:#fff;--on-navy2:#b8c4d8;--wall:#fff;--rule:#d3dae3;--rule2:#b9c3cf;--well:#f3f5f8;--l1:#0052a4;--l2:#00a84d;--l2-soft:#a8dcbd;--l4:#00a5de;--l5:#996cac;--ok:#00773a;--warn:#8a5800;--bad:#c21f18;--warn-fill:#f2a900;--bad-fill:#d7261e;--ok-n:#63d993;--warn-n:#ffc94d;--bad-n:#ff8a7f;font-family:system-ui, \"Noto Sans KR\", \"Apple SD Gothic Neo\", \"Malgun Gothic\", sans-serif;font-variant-numeric:tabular-nums;color:var(--ink)}.ds-panel{background:var(--wall);padding:0 12px 10px;border-right:1px solid var(--rule);border-bottom:1px solid var(--rule)}.ds-panel h2{font-size:14px;font-weight:700;margin:0 -12px 9px;padding:7px 12px 6px;display:flex;gap:8px;align-items:center;border-bottom:3px solid var(--lc,var(--l1))}.ds-panel h2::before{content:'';width:14px;height:14px;border-radius:50%;background:#fff;border:4px solid var(--lc,var(--l1))}.ds-r{margin-left:auto;font-weight:500;font-size:12px;color:var(--ok)}"
+    },
+    {
+      "name": "Segmented switch",
+      "kind": "chip",
+      "refersTo": "switch-option",
+      "description": "Bordered option group on a plate or row; selected option is navy.",
+      "html": "<span class=\"ds-sw\"><button class=\"ds-sel\">부하</button><button>온도</button><button>표</button></span>",
+      "css": ":host{--navy:#1d2b44;--navy2:#2a3a57;--ink:#1d2b44;--ink2:#44536a;--ink3:#5f6b7e;--on-navy:#fff;--on-navy2:#b8c4d8;--wall:#fff;--rule:#d3dae3;--rule2:#b9c3cf;--well:#f3f5f8;--l1:#0052a4;--l2:#00a84d;--l2-soft:#a8dcbd;--l4:#00a5de;--l5:#996cac;--ok:#00773a;--warn:#8a5800;--bad:#c21f18;--warn-fill:#f2a900;--bad-fill:#d7261e;--ok-n:#63d993;--warn-n:#ffc94d;--bad-n:#ff8a7f;font-family:system-ui, \"Noto Sans KR\", \"Apple SD Gothic Neo\", \"Malgun Gothic\", sans-serif;font-variant-numeric:tabular-nums;color:var(--ink)}.ds-sw{display:inline-flex;border:1px solid var(--rule2);border-radius:5px;overflow:hidden}.ds-sw button{background:#fff;color:var(--ink2);border:0;padding:2px 10px;font:12px inherit;cursor:pointer}.ds-sw button+button{border-left:1px solid var(--rule2)}.ds-sw button:hover{background:var(--well)}.ds-sw button.ds-sel{background:var(--navy);color:#fff;font-weight:700}.ds-sw button:focus-visible{outline:2px solid var(--l1);outline-offset:2px}"
+    },
+    {
+      "name": "Alert",
+      "kind": "card",
+      "refersTo": "alert",
+      "description": "Plain-Korean alert: bold title in the level's ink, one line of what to do.",
+      "html": "<div class=\"ds-alert ds-warn\"><b>배터리 낮음 10.9 V</b><span>곧 충전이 필요합니다. 계단·경사는 피하세요.</span></div><div class=\"ds-alert ds-bad\"><b>비상 정지 중</b><span>오른쪽 위 버튼으로 해제해야 조종됩니다.</span></div>",
+      "css": ":host{--navy:#1d2b44;--navy2:#2a3a57;--ink:#1d2b44;--ink2:#44536a;--ink3:#5f6b7e;--on-navy:#fff;--on-navy2:#b8c4d8;--wall:#fff;--rule:#d3dae3;--rule2:#b9c3cf;--well:#f3f5f8;--l1:#0052a4;--l2:#00a84d;--l2-soft:#a8dcbd;--l4:#00a5de;--l5:#996cac;--ok:#00773a;--warn:#8a5800;--bad:#c21f18;--warn-fill:#f2a900;--bad-fill:#d7261e;--ok-n:#63d993;--warn-n:#ffc94d;--bad-n:#ff8a7f;font-family:system-ui, \"Noto Sans KR\", \"Apple SD Gothic Neo\", \"Malgun Gothic\", sans-serif;font-variant-numeric:tabular-nums;color:var(--ink)}.ds-alert{padding:5px 10px;border-radius:5px;border:1px solid;font-size:12px;color:var(--ink2);margin-bottom:5px}.ds-alert b{display:block;font-size:13px}.ds-bad{background:#fdeceb;border-color:#eba6a0}.ds-bad b{color:var(--bad)}.ds-warn{background:#fff5dc;border-color:#e6c16a}.ds-warn b{color:var(--warn)}"
+    },
+    {
+      "name": "Drive key",
+      "kind": "button",
+      "refersTo": "drive-key",
+      "description": "Hold-to-move key; line 1 blue while held.",
+      "html": "<div class=\"ds-pad\"><div class=\"ds-key\"><b>Q</b><span>왼쪽 옆걸음</span></div><div class=\"ds-key ds-down\"><b>W</b><span>앞으로</span></div><div class=\"ds-key\"><b>E</b><span>오른쪽 옆걸음</span></div></div>",
+      "css": ":host{--navy:#1d2b44;--navy2:#2a3a57;--ink:#1d2b44;--ink2:#44536a;--ink3:#5f6b7e;--on-navy:#fff;--on-navy2:#b8c4d8;--wall:#fff;--rule:#d3dae3;--rule2:#b9c3cf;--well:#f3f5f8;--l1:#0052a4;--l2:#00a84d;--l2-soft:#a8dcbd;--l4:#00a5de;--l5:#996cac;--ok:#00773a;--warn:#8a5800;--bad:#c21f18;--warn-fill:#f2a900;--bad-fill:#d7261e;--ok-n:#63d993;--warn-n:#ffc94d;--bad-n:#ff8a7f;font-family:system-ui, \"Noto Sans KR\", \"Apple SD Gothic Neo\", \"Malgun Gothic\", sans-serif;font-variant-numeric:tabular-nums;color:var(--ink)}.ds-pad{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.ds-key{background:#fff;border:1px solid var(--rule2);border-radius:6px;height:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 1px 2px rgba(29,43,68,.12)}.ds-key b{font-size:17px;line-height:1}.ds-key span{font-size:11px;color:var(--ink2);margin-top:3px}.ds-key:hover{border-color:var(--l1)}.ds-key.ds-down{background:var(--l1);border-color:var(--l1);color:#fff;box-shadow:none}.ds-key.ds-down span{color:#dbe7f6}"
+    },
+    {
+      "name": "Camera screen with tag",
+      "kind": "custom",
+      "refersTo": "camera-screen",
+      "description": "Dark screen set into the white wall; white tag with the live-age word.",
+      "html": "<div class=\"ds-view\"><span class=\"ds-tag\">깊이<span class=\"ds-age\">실시간</span></span><span class=\"ds-read\">2.40 m</span></div>",
+      "css": ":host{--navy:#1d2b44;--navy2:#2a3a57;--ink:#1d2b44;--ink2:#44536a;--ink3:#5f6b7e;--on-navy:#fff;--on-navy2:#b8c4d8;--wall:#fff;--rule:#d3dae3;--rule2:#b9c3cf;--well:#f3f5f8;--l1:#0052a4;--l2:#00a84d;--l2-soft:#a8dcbd;--l4:#00a5de;--l5:#996cac;--ok:#00773a;--warn:#8a5800;--bad:#c21f18;--warn-fill:#f2a900;--bad-fill:#d7261e;--ok-n:#63d993;--warn-n:#ffc94d;--bad-n:#ff8a7f;font-family:system-ui, \"Noto Sans KR\", \"Apple SD Gothic Neo\", \"Malgun Gothic\", sans-serif;font-variant-numeric:tabular-nums;color:var(--ink)}.ds-view{position:relative;height:140px;background:#0f1828;border-radius:4px}.ds-tag{position:absolute;left:8px;top:8px;font-size:12px;font-weight:700;padding:1px 8px;border-radius:4px;background:#fff;color:var(--ink)}.ds-age{margin-left:6px;font-weight:500;color:var(--ok)}.ds-read{position:absolute;left:50%;top:55%;transform:translateX(-50%);font-size:15px;font-weight:700;padding:0 8px;border-radius:4px;background:#fff;color:var(--ink)}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Station Platform",
+    "overview": "The control page is a subway platform for the robot. A deep navy sign band runs across the top, like the overhead sign at a station: name, overall state, the live numbers, and the emergency stop at the far right. Under it the robot's modes are drawn as a metro line with four stations (힘 빠짐, 기본자세, 평지 보행, 계단 보행). The current station is ringed, the next one carries a \"다음 역\" badge, and a closed one is dimmed with a short reason under its name (\"먼저 기본자세\"). You go to a mode by clicking its station. Everything else (cameras, lidar, motor map, alerts, driving pad, log) sits below on a white station wall in flush regions, each headed by a small sign plate in its subsystem's line colour.\n\nThe world is Seoul Metro wayfinding: white ground, navy sign band with white type, one line colour per subsystem, a plain sans in a tight scale, tabular numerals. It replaced a dark GitHub-style dashboard of equal grey panels with a button bar. The page is dense (one screen at 1280 x 720, no scrolling) because it is an operating surface. It must also read from about one metre away for an onlooker at a demo, which is why the sign band and the route line carry the largest type.\n\nState colours (red, amber) appear only where they mean something, and always next to words. Colour is never the only carrier of state.",
+    "keyCharacteristics": [
+      "Navy sign band on top, route line under it, white wall below.",
+      "One line colour per subsystem, used as a ring badge and a rule: legs = line 2 green, sensors = line 4 sky blue, arm = line 5 purple, primary action and driving = line 1 blue.",
+      "Flat, flush regions separated by 1 px rules; no cards, no shadows except the drive keys' slight lift.",
+      "Korean copy in short plain sentences; every state has a word.",
+      "The only ambient motion is the moving dashed segment on the route line."
+    ],
+    "rules": [
+      {
+        "name": "The One Line, One Subsystem Rule",
+        "body": "Each subsystem owns exactly one metro line colour. A line colour never decorates something outside its subsystem, and a new subsystem takes a new line colour (line 3 orange, line 6 brown, ...) rather than reusing one.",
+        "section": "colors"
+      },
+      {
+        "name": "The Words With Colour Rule",
+        "body": "Red and amber appear only on a state that is actually bad or cautionary, and always beside text that says so (\"위험\", \"배터리 낮음 10.9 V\", \"먼저 기본자세\"). A coloured dot without a word is not a state.",
+        "section": "colors"
+      },
+      {
+        "name": "The Three Inks For State Rule",
+        "body": "Each state colour has a fill value, a text-on-white value and a text-on-navy value. Use the one made for the ground it sits on; do not put bad-fill text on white or bad text on navy.",
+        "section": "colors"
+      },
+      {
+        "name": "The Distance Reading Rule",
+        "body": "The sizes above 14px are spent only on what an onlooker must read from a metre away: the robot's name, the live state numbers, the station names and the emergency stop. Regions below stay at 11 to 14px.",
+        "section": "typography"
+      },
+      {
+        "name": "The No Uppercase Rule",
+        "body": "Korean copy has no case; Latin labels (Esc, Space, LF, RM) stay as written. Do not add letter-spaced uppercase labels or kicker lines above headings.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flush Wall Rule",
+        "body": "Regions are areas of one white wall divided by rules, not cards floating on a background. Do not give a region a background tint, a radius or a shadow.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** show the robot's modes as stations on the route line; add a new mode as a new station, not as a button elsewhere.",
+      "**Do** give every closed station its reason in a few words under the name, with the full reason in the tooltip.",
+      "**Do** use the subsystem's line colour for its region plate (circle plus 3px rule) and nothing else.",
+      "**Do** pair every red or amber with words, and pick the state ink made for the ground (fill, on white, on navy).",
+      "**Do** keep the emergency stop at the right end of the sign band, full band height, visible at every width.",
+      "**Do** keep numbers tabular and units explicit (V, %, ms, m, cm, °, °C, m/s, °/s).",
+      "**Do** stop all motion under `prefers-reduced-motion: reduce`."
+    ],
+    "donts": [
+      "**Don't** build regions as tinted or shadowed cards on a grey ground; regions are flush areas of the white wall.",
+      "**Don't** return to a dark theme of equal grey panels with a row of mode buttons.",
+      "**Don't** animate anything for decoration. The moving dashed segment shows a mode change in progress; the engaged emergency stop pulses; the station ping answers a key press. Nothing else moves.",
+      "**Don't** reuse a line colour for a second subsystem or as a generic accent.",
+      "**Don't** load external fonts, scripts or images; the page is one offline HTML file.",
+      "**Don't** add uppercase letter-spaced labels or kicker lines above headings."
+    ]
+  }
+}

@@ -18,3 +18,10 @@ __pycache__/
 
 # colcon logs when colcon is run at the repository root
 /log/
+
+# colcon output when colcon is run at the repository root by mistake (it belongs in ws/)
+/build/
+/install/
+
+# kept on this PC only (user decision)
+/report_for_HSU/

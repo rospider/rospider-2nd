@@ -64,8 +64,9 @@ def _setup(context):
                     "depth": "depth", "camera_info": "camera_info"}
         nodes += [
             Node(package="rsp_sim_io", executable="fake_robot", name="fake_robot", output="screen",
-                 parameters=[cfg("fake_params"), {"urdf": cfg("description_urdf")}],
-                 remappings=[(k, ext[v]) for k, v in fake_map.items()] + [("joint_targets", f"/{ns}/joint_targets")]),
+                 parameters=[cfg("fake_params"), {"urdf": cfg("description_urdf"), "depth_scene": cfg("fake_scene")}],
+                 remappings=[(k, ext[v]) for k, v in fake_map.items()] + [("joint_targets", f"/{ns}/joint_targets"),
+                                                                          ("rgb", "/depth_cam/rgb/image_raw")]),
             Node(package="robot_state_publisher", executable="robot_state_publisher", output="screen",
                  parameters=[{"robot_description": description}],
                  remappings=[("joint_states", ext["joint_states_in"])]),
@@ -88,6 +89,7 @@ def generate_launch_description():
         arg("armed", default_value="false", description="true: the servo bridge sends to the servos (robot test step)"),
         arg("front_scan", default_value="true"),
         arg("fake", default_value="false"),
+        arg("fake_scene", default_value="plane", description="fake:=true: plane (depth_m ahead) or room (control page preview)"),
         arg("fake_params", default_value=os.path.join(SHARE, "config", "fake_robot.yaml")),
         OpaqueFunction(function=_setup),
     ])

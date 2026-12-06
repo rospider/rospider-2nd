@@ -113,7 +113,11 @@ def test_joint_track_interpolates_each_joint_at_its_own_read_time():
 
 
 def test_kinematics_match_the_training_side():
-    spec = importlib.util.spec_from_file_location("leg_kin", REPO / "rl/source/rsp_rl/rsp_rl/tasks/leg_kin.py")
+    train = REPO / "rl/source/rsp_rl/rsp_rl/tasks/leg_kin.py"
+    if not train.exists():                      # the robot (Jetson) gets src/ only, not the training code
+        import pytest
+        pytest.skip("training code (rl/) not on this machine")
+    spec = importlib.util.spec_from_file_location("leg_kin", train)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     a, b = LegKinematics(URDF), mod.LegKinematics(URDF)

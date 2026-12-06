@@ -7,7 +7,8 @@ robot (docs/design/robot-stack.md 4). Nav2, the stairs segment and a teleop all 
                fresh (teleop_timeout) it wins over cmd_in, so a person can always take over
   cmd_out      [cmd_vel, in the node's namespace: /rsp/cmd_vel]
   stop         (std_msgs/Bool) true: zero goes out until false arrives
-  source       (std_msgs/String) which input is going out: teleop, nav, none, stop
+  source       (std_msgs/String) which input is going out: teleop, nav, none, stop; on each change and
+               once a second (a page opened later, rsp_dashboard, learns it without waiting for a change)
 
 What it does, the same as the simulator end of the link (rsp_sim_io/sim_bridge.py), so that the
 policy sees the same commands in both:
@@ -60,7 +61,7 @@ class CmdGate(Node):
         self.teleop_timeout = float(g("teleop_timeout"))
         self.cmd = {"nav": (0.0, 0.0, 0.0), "teleop": (0.0, 0.0, 0.0)}
         self.t = {"nav": None, "teleop": None}
-        self.stop, self.source = False, ""
+        self.stop, self.source, self.k = False, "", 0
         self.pub = self.create_publisher(Twist, "cmd_vel", 10)
         self.pub_source = self.create_publisher(String, "source", 10)
         self.create_subscription(Twist, g("cmd_in"), lambda m: self._cmd("nav", m), 10)
@@ -81,10 +82,13 @@ class CmdGate(Node):
         m = Twist()
         m.linear.x, m.linear.y, m.angular.z = v
         self.pub.publish(m)
+        self.k += 1
         if src != self.source:
             self.source = src
-            self.pub_source.publish(String(data=src))
             self.get_logger().info(f"command source: {src}")
+            self.pub_source.publish(String(data=src))
+        elif self.k % 20 == 0:
+            self.pub_source.publish(String(data=src))
 
 
 def main():

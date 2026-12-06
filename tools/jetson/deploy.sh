@@ -21,7 +21,7 @@ exec > >(tee "$LOG") 2>&1
 echo "[deploy] $(date '+%F %T') to $J, policy $POLICY, commit $(git rev-parse --short HEAD)$(git diff --quiet || echo ' + local changes')"
 ssh -o ConnectTimeout=5 "$J" true || { echo "[deploy] cannot reach $J"; exit 1; }
 
-PKGS="rsp_description rsp_sensors rsp_scan_level rsp_odom rsp_policy_runner rsp_bringup rsp_nav rsp_sim_io rsp_arm rsp_teleop"
+PKGS="rsp_description rsp_sensors rsp_scan_level rsp_odom rsp_policy_runner rsp_bringup rsp_nav rsp_sim_io rsp_arm rsp_teleop rsp_dashboard rsp_hw"
 ssh "$J" "mkdir -p ~/rsp_ws/src ~/rsp_ws/policy"
 # --delete only inside our own folders
 for p in $PKGS; do
@@ -33,7 +33,7 @@ ssh "$J" 'zsh -ic "
 cd ~/rsp_ws && colcon build --symlink-install 2>&1 | tail -5
 source ~/rsp_ws/install/setup.zsh
 echo [deploy] tests without hardware
-for t in rsp_scan_level rsp_odom rsp_policy_runner rsp_arm rsp_teleop rsp_nav; do echo -n \"  \$t: \"; python3 -m pytest -q src/\$t/test 2>&1 | tail -1; done
+for t in rsp_scan_level rsp_odom rsp_policy_runner rsp_arm rsp_teleop rsp_nav rsp_dashboard rsp_hw; do echo -n \"  \$t: \"; python3 -m pytest -q src/\$t/test 2>&1 | tail -1; done
 echo [deploy] packages the launch files use
 for p in slam_toolbox robot_localization nav2_bringup nav2_amcl nav2_rotation_shim_controller nav2_regulated_pure_pursuit_controller servo_controller_msgs; do
   ros2 pkg prefix \$p >/dev/null 2>&1 && echo \"  ok      \$p\" || echo \"  MISSING \$p\"

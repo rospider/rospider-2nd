@@ -1,0 +1,794 @@
+<!doctype html>
+<!-- ROSpider control page (rsp_dashboard). 12/06 redesign (Impeccable skill, direction "노선도"): the visual
+     world is Seoul Metro wayfinding (src/rsp_dashboard/DESIGN.md, BRIEF.md). Navy sign band with the status and
+     the emergency stop; under it the robot's modes drawn as a line with four stations (힘 빠짐, 기본자세,
+     평지 보행, 계단 보행) that you click to go there; below, cameras, lidar and motor map in a 2x2 grid and a
+     right rail with alerts, driving and the log. Everything on one screen without scrolling (user request).
+     One file, no external scripts or fonts: the Jetson may be offline.
+     Talks to dashboard_node.py: GET /state (JSON, 5 Hz), GET /camera.jpg, GET /depth.jpg,
+     POST /cmd {vx,vy,wz}, POST /estop {on}, POST /mode {do}. Below 1000 px wide it falls back to one
+     scrolling column. -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ROSpider 조종</title>
+<style>
+  :root {
+    /* sign band and ink */
+    --navy: #1d2b44; --navy2: #2a3a57; --ink: #1d2b44; --ink2: #44536a; --ink3: #5f6b7e;
+    --on-navy: #ffffff; --on-navy2: #b8c4d8;
+    /* station wall, panels, rules */
+    --wall: #ffffff; --panel: #ffffff; --rule: #d3dae3; --rule2: #b9c3cf; --well: #f3f5f8;
+    /* line colours: one per subsystem (Seoul Metro lines 1, 2, 4, 5) */
+    --l1: #0052a4; --l2: #00a84d; --l2-soft: #a8dcbd; --l4: #00a5de; --l4-ink: #00759f; --l5: #996cac;
+    /* state, only with words */
+    --ok: #00773a; --warn: #8a5800; --bad: #c21f18; --warn-fill: #f2a900; --bad-fill: #d7261e;
+    --ok-n: #63d993; --warn-n: #ffc94d; --bad-n: #ff8a7f;
+    --font: system-ui, "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--wall); color: var(--ink); font: 13px/1.4 var(--font); font-variant-numeric: tabular-nums;
+         display: flex; flex-direction: column; overflow: hidden; scrollbar-color: var(--rule2) transparent; }
+  ::selection { background: #cfe0f4; color: var(--ink); }
+  button { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--l1); outline-offset: 2px; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; } ::-webkit-scrollbar-thumb { background: var(--rule2); border-radius: 4px; }
+
+  /* ---- sign band */
+  header { flex: none; display: flex; align-items: stretch; gap: 2px; background: var(--navy); color: var(--on-navy); padding: 0 0 0 16px; }
+  .brand { display: flex; align-items: center; gap: 12px; padding-right: 18px; margin-right: 4px; border-right: 1px solid var(--navy2); }
+  .brand b { font-size: 20px; letter-spacing: -0.01em; }
+  .brand small { display: block; font-size: 11px; color: var(--on-navy2); font-weight: 500; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; padding: 2px 10px 2px 8px;
+          border-radius: 99px; background: #fff; color: var(--ink); white-space: nowrap; }
+  .pill::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--rule2); }
+  .pill.ok::before { background: var(--l2); } .pill.warn::before { background: var(--warn-fill); } .pill.bad::before { background: var(--bad-fill); }
+  .pill.bad { background: var(--bad-fill); color: #fff; } .pill.bad::before { background: #fff; }
+  .tile { display: flex; flex-direction: column; justify-content: center; min-width: 118px; padding: 7px 14px; }
+  .tile + .tile { border-left: 1px solid var(--navy2); }
+  .tile .k { color: var(--on-navy2); font-size: 11px; }
+  .tile .v { font-size: 16px; font-weight: 700; white-space: nowrap; }
+  .tile .s { color: var(--on-navy2); font-size: 11px; white-space: nowrap; }
+  .v.ok { color: var(--ok-n); } .v.warn { color: var(--warn-n); } .v.bad { color: var(--bad-n); } .v.dim { color: var(--on-navy2); }
+  .bar { height: 4px; border-radius: 2px; background: rgba(255,255,255,.18); margin-top: 3px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--ok-n); }
+  .grow { flex: 1; }
+  #estop { min-width: 178px; border: 0; background: var(--bad-fill); color: #fff; cursor: pointer; font-size: 21px; font-weight: 800;
+           padding: 6px 20px; letter-spacing: 0.02em; }
+  #estop small { display: block; font-size: 11px; font-weight: 500; letter-spacing: 0; opacity: .9; }
+  #estop:hover { background: #b81d16; }
+  #estop:focus-visible { outline: 3px solid #fff; outline-offset: -5px; }
+  #estop.on, #estop.on:hover { background-color: #fff; color: var(--bad); animation: alarm 1s infinite; }
+  @keyframes alarm { 50% { background-color: #ffe0dc; } }
+
+  /* ---- route: the robot's modes as a line */
+  #route { flex: none; display: flex; align-items: stretch; background: var(--panel); border-bottom: 1px solid var(--rule); }
+  .line { flex: 1; position: relative; padding: 30px 8px 8px; display: grid; grid-template-columns: repeat(4, 1fr); }
+  /* the state note has its own row above the line, centred on the segment it talks about */
+  .note { position: absolute; top: 5px; transform: translateX(-50%); text-align: center; font-size: 14px; font-weight: 700;
+          color: var(--ink); line-height: 20px; white-space: nowrap; }
+  .note span { font-size: 12px; font-weight: 500; color: var(--ink2); margin-left: 8px; }
+  .note.bad { color: var(--bad); font-size: 17px; } .note.bad span { color: var(--bad); font-size: 13px; }
+  .line .seg { position: absolute; top: 47px; height: 8px; width: calc((100% - 16px) / 4); background: var(--l2); }
+  .line .seg[data-i="0"] { left: calc(8px + (100% - 16px) * 0.125); }
+  .line .seg[data-i="1"] { left: calc(8px + (100% - 16px) * 0.375); }
+  .line .seg[data-i="2"] { left: calc(8px + (100% - 16px) * 0.625); }
+  .line .seg.moving { background: repeating-linear-gradient(90deg, var(--l2) 0 14px, var(--l2-soft) 14px 28px); animation: run .7s linear infinite; }
+  .line .seg.moving.back { animation-direction: reverse; }
+  @keyframes run { to { background-position-x: 28px; } }
+  #route.stopped .seg { background: var(--rule2); animation: none; }
+  .stn { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 1px; border: 0; background: none;
+         padding: 0 6px 3px; border-radius: 6px; cursor: pointer; min-width: 0; }
+  .stn .dot { height: 34px; display: flex; align-items: center; justify-content: center; }
+  .stn .dot i { width: 24px; height: 24px; border-radius: 50%; background: #fff; border: 5px solid var(--l2);
+                transition: transform .2s cubic-bezier(.2,.8,.2,1); }
+  .stn b { font-size: 18px; white-space: nowrap; letter-spacing: -0.01em; }
+  .stn small { font-size: 12px; line-height: 1.3; word-break: keep-all; color: var(--ink2); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .stn b em { font-style: normal; margin-left: 6px; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; vertical-align: 3px; }
+  .stn.here b em { color: #fff; background: var(--navy); }
+  .stn.next b em { color: var(--l1); border: 1px solid var(--l1); padding: 0 5px; }
+  .stn.caution .dot i { border-color: var(--warn-fill); }
+  .stn:not(:disabled):hover { background: #eef4fb; }
+  .stn:not(:disabled):hover .dot i { transform: scale(1.18); border-color: var(--l1); }
+  .stn:disabled { cursor: default; }
+  .stn.closed b { color: var(--ink3); font-weight: 600; }
+  .stn.closed .dot i { border-color: var(--rule2); }
+  .stn.closed small { color: var(--ink3); }
+  .stn.here .dot i { width: 32px; height: 32px; border: 7px solid var(--l2); box-shadow: 0 0 0 3px var(--navy); }
+  .stn.here b { font-size: 20px; }
+  .stn.here.caution .dot i { border-color: var(--warn-fill); }
+  #route.stopped .stn .dot i { border-color: var(--rule2); box-shadow: none; }
+  .stn.flash .dot i { animation: ping .35s 3; }
+  @keyframes ping { 50% { border-color: var(--l1); transform: scale(1.3); } }
+  .tag-trial { display: inline-block; font-size: 11px; font-weight: 700; padding: 0 6px; border-radius: 4px; border: 1px solid var(--on-navy2);
+               color: #fff; margin-top: 2px; }
+
+  /* ---- one screen: 2x2 views + right rail */
+  main { flex: 1; min-height: 0; display: grid; gap: 0; padding: 0;
+         grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 336px; grid-template-rows: minmax(0, 1.12fr) minmax(0, 1fr); }
+  /* flush regions on the white wall, separated by rules; each heading is a sign plate with its line colour */
+  .panel { background: var(--panel); padding: 0 12px 10px; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule);
+           display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  .panel > h2 { flex: none; font-size: 14px; font-weight: 700; margin: 0 -12px 9px; padding: 7px 12px 6px; display: flex; gap: 8px;
+                align-items: center; white-space: nowrap; border-bottom: 3px solid var(--lc, var(--l1)); }
+  .panel > h2::before { content: ""; flex: none; width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 4px solid var(--lc, var(--l1)); }
+  .panel > h2 .r { margin-left: auto; font-weight: 500; font-size: 12px; color: var(--ink2); }
+  .sens { --lc: var(--l4); } .legs { --lc: var(--l2); } .drive { --lc: var(--l1); } .rec { --lc: var(--rule2); }
+  .fill { flex: 1; min-height: 0; position: relative; }
+  .fill > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .age { font-weight: 500; } .age.stale { color: var(--warn); } .age.dead { color: var(--bad); } .age.live { color: var(--ok); }
+  .sw { display: inline-flex; border: 1px solid var(--rule2); border-radius: 5px; overflow: hidden; }
+  .sw button { background: #fff; color: var(--ink2); border: 0; padding: 2px 10px; cursor: pointer; font-size: 12px; }
+  .sw button + button { border-left: 1px solid var(--rule2); }
+  .sw button:hover { background: var(--well); }
+  .sw button.sel { background: var(--navy); color: #fff; font-weight: 700; }
+
+  /* cameras: dark screens set into the white wall */
+  #cams { grid-column: 1 / 3; }
+  .views { display: grid; gap: 8px; grid-template-columns: 1fr 1fr; }
+  .views.one { grid-template-columns: 1fr; }
+  .view { position: relative; background: #0f1828; border-radius: 4px; overflow: hidden; min-height: 0; color: #fff; }
+  .view img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .view img:not([src]) { visibility: hidden; }   /* no frame yet: no broken-image alt text over the tag */
+  .view .tag { position: absolute; left: 8px; top: 8px; font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 4px;
+               background: #fff; color: var(--ink); }
+  .view .tag .age { margin-left: 6px; }
+  .view .none { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--on-navy2);
+                text-align: center; padding: 16px; }
+  .view .cross { position: absolute; left: 50%; top: 50%; width: 24px; height: 24px; margin: -12px 0 0 -12px; pointer-events: none;
+                 border: 2px solid rgba(255,255,255,.9); border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,.5); }
+  .view .read { position: absolute; left: 50%; top: calc(50% + 16px); transform: translateX(-50%); font-size: 15px; font-weight: 700;
+                padding: 0 8px; border-radius: 4px; background: #fff; color: var(--ink); white-space: nowrap; }
+  .view .foot { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; align-items: center; gap: 8px; font-size: 11px;
+                padding: 3px 9px; border-radius: 4px; background: rgba(15,24,40,.82); white-space: nowrap; }
+  .view .foot i { flex: 1; min-width: 40px; height: 6px; border-radius: 3px;
+                  background: linear-gradient(90deg, #7a0403, #e4460a, #fbb938, #a4fc3c, #1ae4b6, #4686fb, #30123b); }
+  .view .foot b { font-size: 13px; }
+
+  /* right rail */
+  #side { grid-column: 3; grid-row: 1 / 3; display: flex; flex-direction: column; min-height: 0; }
+  #side .panel { border-right: 0; }
+  #side .panel.rec { border-bottom: 0; }
+  #alerts { display: flex; flex-direction: column; gap: 5px; flex: none; max-height: 30%; overflow: auto; padding: 10px 12px;
+            border-bottom: 1px solid var(--rule); }
+  .alert { padding: 5px 10px; border-radius: 5px; border: 1px solid; font-size: 12px; color: var(--ink2); background: #fff; }
+  .alert b { display: block; font-size: 13px; }
+  .alert.bad { background: #fdeceb; border-color: #eba6a0; } .alert.bad b { color: var(--bad); }
+  .alert.warn { background: #fff5dc; border-color: #e6c16a; } .alert.warn b { color: var(--warn); }
+  .alert.info { background: #ebf2fa; border-color: #aac5e6; } .alert.info b { color: var(--l1); }
+  .alert.ok { background: #e7f5ec; border-color: #9dd4b2; } .alert.ok b { color: var(--ok); }
+  .mode { display: flex; align-items: baseline; gap: 8px; padding: 5px 10px; border-radius: 5px; background: var(--well); font-size: 12px;
+          color: var(--ink2); margin-bottom: 8px; }
+  .mode b { font-size: 13px; white-space: nowrap; }
+  .mode.ok b { color: var(--ok); } .mode.warn b { color: var(--warn); } .mode.bad b { color: var(--bad); } .mode.info b { color: var(--l1); }
+  .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; user-select: none; position: relative; }
+  .pad.off .key { background: var(--well); border-color: var(--rule); box-shadow: none; }
+  .pad.off .key > * { visibility: hidden; }
+  .pad .gate { position: absolute; inset: -2px; display: none; align-items: center; justify-content: center; text-align: center;
+               font-weight: 700; font-size: 14px; line-height: 1.45; color: var(--ink); background: var(--well); border: 1px solid var(--rule); border-radius: 6px;
+               pointer-events: none; }
+  .pad .gate span { font-weight: 500; font-size: 12px; color: var(--ink2); }
+  .pad.off .gate { display: flex; flex-direction: column; }
+  .key { background: #fff; border: 1px solid var(--rule2); border-radius: 6px; height: 44px; display: flex; flex-direction: column;
+         align-items: center; justify-content: center; cursor: pointer; touch-action: none; box-shadow: 0 1px 2px rgba(29,43,68,.12); }
+  .key b { font-size: 17px; line-height: 1; }
+  .key span { font-size: 11px; color: var(--ink2); margin-top: 3px; }
+  .key:hover { border-color: var(--l1); }
+  .key.down { background: var(--l1); border-color: var(--l1); color: #fff; box-shadow: none; } .key.down span { color: #dbe7f6; }
+  .key.space { grid-column: 1 / 4; height: 30px; flex-direction: row; gap: 8px; }
+  .key.space span { margin-top: 0; }
+  .row { display: flex; gap: 8px; align-items: center; margin-top: 8px; color: var(--ink2); }
+  #speed button.sel { background: var(--l1); }
+  .cmdline { display: grid; grid-template-columns: auto 1fr auto; gap: 3px 8px; align-items: center; font-size: 11px; margin-top: 8px; }
+  .cmdline .k { color: var(--ink2); }
+  .meter { height: 6px; background: #e3e8ee; border-radius: 3px; position: relative; overflow: hidden; }
+  .meter i { position: absolute; top: 0; bottom: 0; background: var(--l1); }
+  .meter::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--rule2); }
+  .cmdline .n { text-align: right; min-width: 58px; }
+  .hint { color: var(--ink2); font-size: 11px; margin-top: 7px; line-height: 1.7; }
+  kbd { background: #fff; border: 1px solid var(--rule2); border-bottom-width: 2px; border-radius: 3px; padding: 0 4px;
+        font: 600 10px var(--font); color: var(--ink); }
+  #log { flex: 1; min-height: 0; overflow: auto; font: 11px/1.5 ui-monospace, "D2Coding", monospace; white-space: pre-wrap; color: var(--ink); }
+  #log .t { color: var(--ink3); }
+
+  /* motor panel */
+  .legend { flex: none; display: flex; gap: 6px; align-items: center; font-size: 11px; color: var(--ink2); }
+  .legend i { width: 80px; height: 6px; border-radius: 3px; background: linear-gradient(90deg, #00a84d, #f2a900, #d7261e); }
+  .tablewrap { flex: 1; min-height: 0; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 11px; }
+  th, td { padding: 1px 5px; text-align: right; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--ink2); font-weight: 600; position: sticky; top: 0; background: var(--panel); }
+  td.none { color: var(--ink3); }
+  .tnote { flex: none; font-size: 11px; color: var(--ink2); margin-top: 4px; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .line .seg.moving, #estop.on, .stn.flash .dot i { animation: none; }
+  }
+  /* narrow screens: one scrolling column */
+  @media (max-width: 1000px) {
+    body { overflow: auto; display: block; }
+    header { flex-wrap: wrap; padding: 0; } .brand { padding: 8px 12px; } #estop { flex: 1 0 100%; min-height: 54px; }
+    .stn b { font-size: 15px; } .stn.here b { font-size: 16px; } .stn b em { display: none; } .note { display: none; }
+    .line { padding-top: 8px; } .line .seg { top: 25px; }
+    .stn small { white-space: normal; text-align: center; }
+    .panel { border-right: 0; } .view .foot { flex-wrap: wrap; white-space: normal; }
+    main { grid-template-columns: 1fr; grid-template-rows: none; }
+    #cams, #side { grid-column: auto; grid-row: auto; }
+    #cams .views { flex: none; height: 60vw; } .panel.short { height: 300px; } #log { flex: none; height: 160px; }
+    .panel > h2 { flex-wrap: wrap; white-space: normal; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><div><b>ROSpider</b><small id="host">조종 페이지</small></div><span class="pill" id="overall">연결 중</span></div>
+  <div class="tile"><span class="k">연결</span><span class="v dim" id="t-link">—</span><span class="s" id="t-link-s">&nbsp;</span></div>
+  <div class="tile"><span class="k">배터리</span><span class="v dim" id="t-batt">—</span><div class="bar"><i id="t-batt-bar"></i></div></div>
+  <div class="tile"><span class="k">다리를 움직이는 것</span><span class="v dim" id="t-src">—</span><span class="s" id="t-src-s">&nbsp;</span></div>
+  <div class="tile"><span class="k">자세</span><span class="v dim" id="t-tilt">—</span><span class="s" id="t-tilt-s">&nbsp;</span></div>
+  <div class="tile"><span class="k">가장 가까운 장애물</span><span class="v dim" id="t-near">—</span><span class="s" id="t-near-s">&nbsp;</span></div>
+  <div class="tile"><span class="k">보행 정책</span><span class="v" id="policy">—</span><span class="s"><span class="tag-trial" id="trial" hidden>시험 모드 · 서보 안 움직임</span><span id="armed-s">&nbsp;</span></span></div>
+  <div class="grow"></div>
+  <button id="estop" title="Esc 키">비상 정지<small>Esc</small></button>
+</header>
+
+<nav id="route" aria-label="동작 노선: 역을 누르면 그 동작으로 갑니다">
+  <div class="line" id="line" role="group" aria-label="동작 역">
+    <div class="note" id="note" hidden></div>
+    <span class="seg" data-i="0"></span><span class="seg" data-i="1"></span><span class="seg" data-i="2"></span>
+    <button class="stn caution" data-do="torque_off"><span class="dot"><i></i></span><b>힘 빠짐<em hidden></em></b><small></small></button>
+    <button class="stn" data-do="stand"><span class="dot"><i></i></span><b>기본자세<em hidden></em></b><small></small></button>
+    <button class="stn" data-do="walk_flat"><span class="dot"><i></i></span><b>평지 보행<em hidden></em></b><small></small></button>
+    <button class="stn" data-do="walk_stairs"><span class="dot"><i></i></span><b>계단 보행<em hidden></em></b><small></small></button>
+  </div>
+</nav>
+
+<main>
+  <section class="panel sens" id="cams">
+    <h2>팔 카메라
+      <span class="sw" id="viewmode"><button data-v="both" class="sel">나란히</button><button data-v="rgb">컬러</button><button data-v="depth">깊이</button></span>
+      <span class="r" id="d-text"></span>
+    </h2>
+    <div class="fill views" id="views">
+      <div class="view" id="v-rgb">
+        <img id="cam" alt="팔 컬러 카메라 영상">
+        <div class="none" id="cam-none">불러오는 중</div>
+        <span class="tag">컬러<span class="age" id="cam-age"></span></span>
+      </div>
+      <div class="view" id="v-depth">
+        <img id="dep" alt="팔 깊이 카메라 영상 (가까울수록 빨강)">
+        <div class="none" id="dep-none">불러오는 중</div>
+        <span class="tag">깊이<span class="age" id="dep-age"></span></span>
+        <div class="cross" id="dep-cross" hidden></div><div class="read" id="dep-read" hidden></div>
+        <div class="foot"><span id="sc-near">0.25 m</span><i></i><span id="sc-far">3 m</span>
+          <span>가장 가까운 것 <b id="d-near">—</b></span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel sens short">
+    <h2>주변 (라이다, 위가 앞) <span class="r age" id="scan-age"></span></h2>
+    <div class="fill"><canvas id="scan"></canvas></div>
+  </section>
+
+  <section class="panel legs short">
+    <h2>모터
+      <span class="sw" id="mapmode"><button data-m="load" class="sel">부하</button><button data-m="heat">온도</button><button data-m="table">표</button></span>
+    </h2>
+    <div class="fill" id="map-box"><canvas id="map"></canvas></div>
+    <div class="tablewrap" id="table-box" hidden><table id="jt">
+      <thead><tr><th>관절</th><th>목표°</th><th>현재°</th><th>차이°</th><th>토크</th><th>°C</th><th>V</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+    <div class="tnote" id="table-note" hidden></div>
+    <div class="legend" id="legend"><span id="leg-lo">0</span><i></i><span id="leg-hi">1</span><span id="map-note"></span></div>
+  </section>
+
+  <div id="side">
+    <div id="alerts" role="status"></div>
+    <section class="panel drive" style="flex:none">
+      <h2>조종</h2>
+      <div class="mode" id="mode"><b>—</b><span></span></div>
+      <div class="pad">
+        <div class="key" data-k="q"><b>Q</b><span>왼쪽 옆걸음</span></div>
+        <div class="key" data-k="w"><b>W</b><span>앞으로</span></div>
+        <div class="key" data-k="e"><b>E</b><span>오른쪽 옆걸음</span></div>
+        <div class="key" data-k="a"><b>A</b><span>왼쪽 돌기</span></div>
+        <div class="key" data-k="s"><b>S</b><span>뒤로</span></div>
+        <div class="key" data-k="d"><b>D</b><span>오른쪽 돌기</span></div>
+        <div class="key space" data-k=" "><b>Space</b><span>멈춤</span></div>
+        <div class="gate" id="pad-gate"></div>
+      </div>
+      <div class="row">속도
+        <span class="sw" id="speed"><button data-s="1">1 천천히</button><button data-s="2" class="sel">2 보통</button><button data-s="3">3 빠르게</button></span>
+      </div>
+      <div class="cmdline">
+        <span class="k">앞뒤</span><div class="meter"><i id="m-vx"></i></div><span class="n" id="n-vx">0.00 m/s</span>
+        <span class="k">옆</span><div class="meter"><i id="m-vy"></i></div><span class="n" id="n-vy">0.00 m/s</span>
+        <span class="k">회전</span><div class="meter"><i id="m-wz"></i></div><span class="n" id="n-wz">0 °/s</span>
+      </div>
+      <div class="hint">누르고 있는 동안만 움직임 · <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> <kbd>Q</kbd> <kbd>E</kbd> · 속도 <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> · <kbd>Space</kbd> 멈춤 · <kbd>Esc</kbd> 비상 정지</div>
+    </section>
+    <section class="panel rec" style="flex:1">
+      <h2>기록</h2>
+      <div id="log"></div>
+    </section>
+  </div>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const STALE = 2.0;                        // s: older than this, a value counts as not coming in
+const LEVELS = { 1: 0.4, 2: 0.7, 3: 1.0 };
+const BATT = { full: 12.6, empty: 10.2, warn: 11.1, bad: 10.8 };   // 3S pack, V
+const TILT = { warn: 15, bad: 25 };       // deg
+const TEMP = { warn: 60, bad: 68 };       // servo deg C
+const LAG = { warn: 200, bad: 400 };      // ms, page <-> robot round trip (teleoperation gets hard past ~0.4 s)
+const FONT = getComputedStyle(document.documentElement).getPropertyValue("--font");
+const C = { ink: "#1d2b44", ink2: "#44536a", ink3: "#5f6b7e", rule: "#d3dae3", rule2: "#b9c3cf", well: "#eef1f5",
+            l4: "#00759f", navy: "#1d2b44", warn: "#e09a00", bad: "#d7261e" };
+let S = null, lastOk = 0, rtt = null, mapMode = "load", speed = 2, view = "both";
+let limits = [-0.10, 0.18, 0.08, 0.5];    // replaced by /state's limits (cmd_gate's range)
+$("host").textContent = location.host || "조종 페이지";
+
+// ---------------------------------------------------------------- state polling
+async function poll() {
+  const t0 = performance.now();
+  try {
+    const r = await fetch("/state", { cache: "no-store" });
+    S = await r.json();
+    lastOk = performance.now();
+    const d = lastOk - t0; rtt = rtt === null ? d : 0.7 * rtt + 0.3 * d;
+    if (S.limits) limits = S.limits;
+    render();
+  } catch (e) { renderLink(); }
+  setTimeout(poll, 200);
+}
+const fresh = (a) => a !== undefined && a !== null && a <= STALE;
+function setAge(el, a) {
+  const [t, c] = (a === undefined || a === null) ? ["없음", "dead"] : a > STALE ? [a < 60 ? `${a.toFixed(0)}초 전` : "끊김", "stale"] : ["실시간", "live"];
+  el.textContent = t; el.classList.remove("live", "stale", "dead"); el.classList.add("age", c);
+}
+const deg = (r) => (r === null || r === undefined) ? "" : (r * 180 / Math.PI).toFixed(1);
+const fix = (v, n) => (v === null || v === undefined) ? "" : Number(v).toFixed(n);
+const m = (v) => v === null || v === undefined ? "—" : (v < 1 ? `${Math.round(v * 100)} cm` : `${v.toFixed(2)} m`);
+function setV(id, text, cls) { const e = $(id); e.textContent = text; e.className = "v " + (cls || ""); }
+const short = (n) => n.replace("_joint", "").replace("tibla", "tibia");
+
+function linkUp() { return performance.now() - lastOk < 1500; }
+function renderLink() {
+  if (linkUp()) return;
+  setV("t-link", "끊김", "bad"); $("t-link-s").textContent = "로봇에 닿지 않음";
+  $("overall").className = "pill bad"; $("overall").textContent = "연결 끊김";
+  $("route").classList.add("stopped");
+  showNote(1, "bad", "연결 끊김", "로봇은 0.5초 뒤 스스로 멈춥니다");
+  showAlerts([["bad", "로봇과 연결이 끊겼습니다", "같은 와이파이·Tailscale인지, 로봇에서 조종 페이지가 켜져 있는지 확인하세요. 로봇은 0.5초 뒤 스스로 멈춥니다."]]);
+}
+setInterval(renderLink, 500);
+
+// ---------------------------------------------------------------- what is going on, in words
+function alertsFrom(S) {
+  const a = S.age || {}, out = [];
+  if (S.estop) out.push(["bad", "비상 정지 중", "다리 명령 0, 팔 정지(서 있음). 오른쪽 위 버튼으로 해제해야 조종됩니다."]);
+  const b = S.battery;
+  if (b && fresh(a.battery)) {
+    if (b.v < BATT.bad) out.push(["bad", `배터리 부족 ${b.v.toFixed(1)} V`, "바로 멈추고 내려놓은 뒤 충전하세요. 더 쓰면 서보 힘이 빠져 넘어질 수 있습니다."]);
+    else if (b.v < BATT.warn) out.push(["warn", `배터리 낮음 ${b.v.toFixed(1)} V`, "곧 충전이 필요합니다. 계단·경사는 피하세요."]);
+  } else out.push(["warn", "배터리 값이 안 들어옴", "보드 드라이버가 켜져 있는지 확인하세요."]);
+  if (rtt !== null && rtt > LAG.warn) out.push([rtt > LAG.bad ? "bad" : "warn", `통신 지연 ${rtt.toFixed(0)} ms`, "화면이 늦게 따라옵니다. 천천히(속도 1) 움직이세요."]);
+  const walking = isWalking();
+  if (!fresh(a.imu)) out.push([walking ? "bad" : "warn", "IMU(자세 센서) 값이 안 들어옴", walking ? "걷기가 불안정해질 수 있습니다. 멈추고 보드 드라이버를 확인하세요." : "보드 드라이버와 IMU 필터를 확인하세요."]);
+  if (S.imu && fresh(a.imu)) {
+    const t = Math.max(Math.abs(S.imu.roll), Math.abs(S.imu.pitch));
+    if (t >= TILT.bad) out.push(["bad", `많이 기울었습니다 (${t.toFixed(0)}°)`, "멈추세요. 넘어지기 직전일 수 있습니다."]);
+    else if (t >= TILT.warn) out.push(["warn", `기울어짐 ${t.toFixed(0)}°`, "경사나 계단 위라면 천천히 움직이세요."]);
+  }
+  if (!fresh(a.scan)) out.push(["warn", "라이다 값이 안 들어옴", "주변 장애물이 안 보입니다. 카메라만 보고 천천히 움직이세요."]);
+  const hot = S.joints.filter((j) => j.temp !== null && j.temp >= TEMP.warn);
+  if (hot.length) {
+    const worst = Math.max(...hot.map((j) => j.temp));
+    out.push([worst >= TEMP.bad ? "bad" : "warn", `서보 뜨거움 ${worst} °C`, `${hot.map((j) => short(j.name)).join(", ")}. 잠시 앉히거나 쉬게 하세요.`]);
+  }
+  if (S.ctl && S.ctl.mode === "limp") out.push(["warn", "토크 해제됨: 서보 힘 빠짐", "다시 세우려면 로봇을 받친 채 기본자세 역을 누르세요."]);
+  if (S.camera_age === null && S.depth_age === null) out.push(["info", "카메라 영상 없음", "팔 카메라 드라이버가 꺼져 있습니다."]);
+  return out;
+}
+function showAlerts(list) {
+  if (!list.length) list = [["ok", "문제 없음", "모든 값이 들어오고 있습니다."]];
+  $("alerts").replaceChildren(...list.map(([lv, title, what]) => {
+    const d = document.createElement("div"); d.className = "alert " + lv;
+    const b = document.createElement("b"); b.textContent = title;
+    const s = document.createElement("span"); s.textContent = what;
+    d.append(b, s); return d;
+  }));
+}
+
+// ---------------------------------------------------------------- render
+function render() {
+  const a = S.age || {};
+  const lagCls = rtt > LAG.bad ? "bad" : rtt > LAG.warn ? "warn" : "ok";
+  setV("t-link", `연결됨 · ${rtt.toFixed(0)} ms`, lagCls); $("t-link-s").textContent = "왕복 시간";
+
+  const b = S.battery;
+  if (b && fresh(a.battery)) {
+    const pct = b.pct ?? Math.round(100 * Math.max(0, Math.min(1, (b.v - BATT.empty) / (BATT.full - BATT.empty))));
+    const c = b.v < BATT.bad ? "bad" : b.v < BATT.warn ? "warn" : "ok";
+    setV("t-batt", `${b.v.toFixed(1)} V · ${pct}%`, c);
+    $("t-batt-bar").style.width = pct + "%"; $("t-batt-bar").style.background = `var(--${c}-n)`;
+  } else { setV("t-batt", "—", "dim"); $("t-batt-bar").style.width = "0"; }
+
+  const walking = isWalking(), src = S.source;
+  const SRC = { teleop: ["사람 조종", "ok", "이 페이지·게임패드·키보드"], nav: ["자율 주행", "ok", "Nav2"],
+                none: ["명령 없음", "dim", "서 있음"], stop: ["정지 고정", "bad", "비상 정지"] };
+  const [st, sc, ss] = SRC[src] || [src || "—", "dim", "cmd_gate 없음"];
+  setV("t-src", walking ? st : "보행 꺼짐", walking ? sc : "dim");
+  $("t-src-s").textContent = walking ? `${ss} · ${S.ctl.mode === "walk_stairs" ? "계단" : "평지"}` : (MODE[S.ctl?.mode] || "");
+
+  if (S.imu && fresh(a.imu)) {
+    const t = Math.max(Math.abs(S.imu.roll), Math.abs(S.imu.pitch));
+    setV("t-tilt", t < 3 ? "수평" : `${t.toFixed(0)}° 기울어짐`, t >= TILT.bad ? "bad" : t >= TILT.warn ? "warn" : "ok");
+    $("t-tilt-s").textContent = `롤 ${S.imu.roll.toFixed(1)}° · 피치 ${S.imu.pitch.toFixed(1)}°`;
+  } else { setV("t-tilt", "—", "dim"); $("t-tilt-s").textContent = "IMU 없음"; }
+
+  const es = $("estop");
+  es.classList.toggle("on", S.estop);
+  es.innerHTML = S.estop ? "비상 정지 중<small>눌러서 해제</small>" : "비상 정지<small>Esc</small>";
+
+  const al = alertsFrom(S);
+  showAlerts(al);
+  const worst = al.some((x) => x[0] === "bad") ? "bad" : al.some((x) => x[0] === "warn") ? "warn" : "ok";
+  $("overall").className = "pill " + worst;
+  $("overall").textContent = { ok: "정상", warn: "주의", bad: "위험" }[worst];
+
+  const md = $("mode");
+  const [mc, mt, ms] = S.estop ? ["bad", "비상 정지 중", "해제해야 조종됩니다"]
+    : !walking ? ["info", "보행 꺼짐", "키를 눌러도 걷지 않습니다"]
+    : src === "nav" ? ["warn", "자율 주행 중", "키를 누르면 사람이 우선"]
+    : ["ok", "조종 가능", S.ctl.mode === "walk_stairs" ? "계단: 속도 상한 낮춤" : "키를 누르는 동안 걷습니다"];
+  md.className = "mode " + mc; md.firstElementChild.textContent = mt; md.lastElementChild.textContent = ms;
+  document.querySelector(".pad").classList.toggle("off", !walking);
+  const gate = S.estop ? ["비상 정지 중", "오른쪽 위 버튼으로 해제해야 움직입니다"]
+    : S.ctl && S.ctl.mode === "stand" ? ["보행이 꺼져 있습니다", "위 노선에서 평지 보행 역을 누르세요"]
+    : ["보행이 꺼져 있습니다", "기본자세 → 평지 보행 순서로 역을 누르세요"];
+  $("pad-gate").innerHTML = `${gate[0]}<span>${gate[1]}</span>`;
+
+  // cameras
+  setAge($("cam-age"), S.camera_age); setAge($("dep-age"), S.depth_age);
+  const NONE = "영상 없음<br>팔 카메라 드라이버가 꺼져 있거나 토픽 이름이 다릅니다";
+  for (const [k, age] of [["cam", S.camera_age], ["dep", S.depth_age]]) {
+    $(k + "-none").innerHTML = NONE; $(k + "-none").hidden = age !== null;
+  }
+  const d = S.depth, dok = d && fresh(S.depth_age);
+  $("dep-cross").hidden = !dok;
+  $("dep-read").hidden = !dok || d.centre_m === null;
+  $("dep-read").textContent = dok && d.centre_m !== null ? m(d.centre_m) : "";
+  $("d-near").textContent = dok ? m(d.nearest_m) : "—";
+  $("d-near").style.color = dok && d.nearest_m !== null && d.nearest_m < 0.4 ? "var(--warn-n)" : "";
+  $("d-text").textContent = dok ? `가운데 ${m(d.centre_m)} · 깊이 잡힌 영역 ${d.valid_pct}%` : "";
+  if (S.depth_range) { $("sc-near").textContent = `${S.depth_range[0]} m`; $("sc-far").textContent = `${S.depth_range[1]} m`; }
+
+  renderRoute();
+  setAge($("scan-age"), a.scan);
+  drawScan();
+  if (mapMode === "table") fillTable(); else drawMap();
+  fillLog();
+}
+
+// ---------------------------------------------------------------- the route: modes as stations on a line
+const MODE = { unknown: "자세 모름", limp: "힘 빠짐", standing: "기본자세로 가는 중", stand: "기본자세",
+               settling: "멈추는 중", walk_flat: "평지 보행", walk_stairs: "계단 보행" };
+const STATION = ["torque_off", "stand", "walk_flat", "walk_stairs"];
+const HERE = { limp: "torque_off", stand: "stand", walk_flat: "walk_flat", walk_stairs: "walk_stairs" };
+let lastMode = null, modeSince = 0, lastWalk = "walk_flat";
+function isWalking() { return !!S && !!S.ctl && S.ctl.mode.startsWith("walk"); }
+function renderRoute() {
+  const c = S.ctl; if (!c) return;
+  if (c.mode !== lastMode) { if (lastMode && lastMode.startsWith("walk")) lastWalk = lastMode; lastMode = c.mode; modeSince = performance.now(); }
+  const here = HERE[c.mode];
+  $("route").classList.toggle("stopped", !!S.estop);
+  $("policy").textContent = c.policy || "없음";
+  $("trial").hidden = c.armed !== false; $("armed-s").textContent = c.armed === false ? "" : "서보 구동";
+
+  // the moving part of the line: standing = toward 기본자세 from the left, settling = back from the walk station
+  document.querySelectorAll("#line .seg").forEach((s) => {
+    const i = +s.dataset.i;
+    const moving = c.mode === "standing" ? i === 0 : c.mode === "settling" ? (i === 1 || (i === 2 && lastWalk === "walk_stairs")) : false;
+    s.classList.toggle("moving", moving); s.classList.toggle("back", c.mode === "settling");
+  });
+
+  // the stop to press next, for the operator and for onlookers: 다음 역
+  const next = S.estop ? null : { unknown: "stand", limp: "stand", stand: "walk_flat" }[c.mode];
+  document.querySelectorAll(".stn").forEach((b) => {
+    const d = b.dataset.do, why = c.can[d], isHere = d === here;
+    const closed = !isHere && why !== null && why !== undefined;
+    const isNext = !closed && !isHere && d === next;
+    b.disabled = isHere || closed;
+    b.classList.toggle("here", isHere); b.classList.toggle("closed", closed); b.classList.toggle("next", isNext);
+    const em = b.querySelector("em");
+    em.hidden = !(isHere || isNext); em.textContent = isHere ? "이번 역" : "다음 역";
+    b.lastElementChild.textContent = isHere ? { torque_off: "서보 힘 빠짐", stand: "서 있음", walk_flat: "W 키로 걷기", walk_stairs: "W 키로 천천히" }[d]
+      : closed ? shortWhy(why)
+      : { stand: walking() ? "멈춘 뒤 서기" : `${c.stand_s}초에 걸쳐 천천히`, torque_off: "로봇을 받친 뒤 (확인)",
+          walk_flat: "보통 속도", walk_stairs: "느리게, 옆·회전 줄임" }[d];
+    b.title = `${MODE[HERE_OF[d]]}: ${closed ? why : b.lastElementChild.textContent}`;
+  });
+
+  // a note on the line itself: under the moving segment, or in the middle when nothing is lit
+  const left = Math.max(0, Math.ceil(c.stand_s - (performance.now() - modeSince) / 1000));
+  if (S.estop) showNote(1, "bad", "운행 중지", "비상 정지 중 · 해제해야 움직입니다");
+  else if (c.mode === "standing") showNote(0, "", "기본자세로 가는 중", `${left}초 남음 · 지금 자세에서 천천히`);
+  else if (c.mode === "settling") showNote(lastWalk === "walk_stairs" ? 2 : 1, "", "멈추는 중", "걸음을 멈추고 기본자세로");
+  else if (c.mode === "unknown") showNote(0, "", "자세 모름", "기본자세 역을 눌러 시작");
+  else showNote(null);
+}
+const HERE_OF = { torque_off: "limp", stand: "stand", walk_flat: "walk_flat", walk_stairs: "walk_stairs" };
+// the server's reasons are written for the log; on the line they must fit one short line (full text in the tooltip)
+const SHORT_WHY = { "우리 보드 드라이버(hw:=rsp, 읽기 전용 아님)에서만": "읽기 전용 모드라 닫힘", "보행 중: 먼저 기본자세": "먼저 기본자세",
+                    "정책(policy_dir)이 없어 기본자세를 모름": "보행 정책 없음", "보행 정책이 없음(policy_dir)": "보행 정책 없음",
+                    "보행 노드가 없음": "보행 노드 없음" };
+const shortWhy = (w) => SHORT_WHY[w] || w;
+function showNote(seg, cls, title, sub) {
+  const n = $("note");
+  if (seg === null) { n.hidden = true; return; }
+  n.hidden = false; n.className = "note " + cls;
+  n.style.left = `calc(8px + (100% - 16px) * ${0.25 * (seg + 1)})`;
+  n.innerHTML = ""; n.append(title); const sp = document.createElement("span"); sp.textContent = sub; n.append(sp);
+}
+const walking = () => isWalking();
+document.querySelectorAll(".stn").forEach((b) => b.onclick = async () => {
+  const d = b.dataset.do;
+  if (d === "torque_off" && !confirm("토크를 해제할까요?\n모든 서보(다리·팔)의 힘이 빠져 로봇이 주저앉습니다. 로봇을 받치거나 바닥에 앉힌 뒤에 누르세요.")) return;
+  if (d.startsWith("walk") && !isWalking() && !confirm(`${MODE[d]}을 시작할까요? 보행 정책이 켜집니다.`)) return;
+  try {
+    const r = await fetch("/mode", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ do: d }) });
+    const j = await r.json();
+    if (!j.ok) alert(`안 됨: ${j.why}`);
+  } catch (e) { alert("로봇에 보내지 못했습니다"); }
+});
+
+// ---------------------------------------------------------------- canvases follow their box size
+function fit(c) {
+  const r = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== Math.round(w * r) || c.height !== Math.round(h * r)) { c.width = Math.round(w * r); c.height = Math.round(h * r); }
+  const g = c.getContext("2d"); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h);
+  return [g, w, h];
+}
+window.addEventListener("resize", () => { if (S) render(); });
+
+// ---------------------------------------------------------------- cameras: one frame at a time each
+function imgLoop(path, el, want) {
+  async function step() {
+    const t0 = performance.now();
+    if (want()) {
+      try {
+        const r = await fetch(path, { cache: "no-store" });
+        if (r.status === 200) {
+          const url = URL.createObjectURL(await r.blob()), old = el.src;
+          el.onload = () => { if (old.startsWith("blob:")) URL.revokeObjectURL(old); };
+          el.src = url;
+        }
+      } catch (e) {}
+    }
+    setTimeout(step, Math.max(0, 125 - (performance.now() - t0)));
+  }
+  step();
+}
+document.querySelectorAll("#viewmode button").forEach((b) => b.onclick = () => {
+  view = b.dataset.v;
+  document.querySelectorAll("#viewmode button").forEach((x) => x.classList.toggle("sel", x === b));
+  $("views").classList.toggle("one", view !== "both");
+  $("v-rgb").hidden = view === "depth"; $("v-depth").hidden = view === "rgb";
+});
+
+// ---------------------------------------------------------------- lidar: robot near the bottom, front up
+let nearest = null;
+function drawScan() {
+  const [g, W, H] = fit($("scan"));
+  const cx = W / 2, cy = H * 0.74, px = Math.min((H * 0.68) / 3, W / 7.5), RMAX = Math.hypot(W / 2, cy) / px;
+  const sc = S && S.scan, ok = sc && S && fresh(S.age.scan);
+  g.strokeStyle = C.rule; g.fillStyle = C.ink3; g.font = `11px ${FONT}`; g.lineWidth = 1;
+  for (let r = 1; r <= Math.floor(RMAX); r++) { g.beginPath(); g.arc(cx, cy, r * px, 0, 2 * Math.PI); g.stroke(); if (cy - r * px > 10) g.fillText(`${r} m`, cx + 5, cy - r * px + 13); }
+  g.fillStyle = "rgba(215,38,30,.10)"; g.beginPath(); g.arc(cx, cy, 0.4 * px, 0, 2 * Math.PI); g.fill();   // 40 cm: too close
+  nearest = null;
+  if (sc) {
+    g.fillStyle = ok ? C.l4 : C.rule2;
+    for (const [ang, r] of sc.pts) {
+      if (!(r > 0.05)) continue;
+      if (!nearest || r < nearest[1]) nearest = [ang, r];
+      if (r > RMAX) continue;
+      const x = r * Math.cos(ang), y = r * Math.sin(ang);
+      g.beginPath(); g.arc(cx - y * px, cy - x * px, 2.2, 0, 2 * Math.PI); g.fill();
+    }
+  }
+  g.fillStyle = C.navy; g.beginPath(); g.moveTo(cx, cy - 13); g.lineTo(cx - 8, cy + 8); g.lineTo(cx + 8, cy + 8); g.fill();
+  if (nearest && ok) {
+    const [ang, r] = nearest, x = r * Math.cos(ang), y = r * Math.sin(ang);
+    g.strokeStyle = r < 0.4 ? C.bad : C.warn; g.lineWidth = 2; g.setLineDash([5, 5]);
+    g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx - y * px, cy - x * px); g.stroke(); g.setLineDash([]);
+    let d = ang * 180 / Math.PI; d = ((d + 540) % 360) - 180;
+    setV("t-near", m(r), r < 0.4 ? "bad" : r < 0.8 ? "warn" : "ok");
+    $("t-near-s").textContent = Math.abs(d) < 20 ? "앞쪽" : Math.abs(d) > 160 ? "뒤쪽" : d > 0 ? `왼쪽 ${Math.abs(d).toFixed(0)}°` : `오른쪽 ${Math.abs(d).toFixed(0)}°`;
+  } else { setV("t-near", "—", "dim"); $("t-near-s").textContent = "라이다 없음"; }
+}
+
+// ---------------------------------------------------------------- motors: map (drawn in a 660 x 460 frame, scaled) or table
+const LEG_XY = { LF: [-1, -1], LM: [-1, 0], LR: [-1, 1], RF: [1, -1], RM: [1, 0], RR: [1, 1] };
+function colour(v) {
+  if (v === null || v === undefined) return "#dfe4ea";
+  v = Math.max(0, Math.min(1, v));
+  const lerp = (a, b, t) => Math.round(a + (b - a) * t);
+  const [c0, c1, c2] = [[0, 168, 77], [242, 169, 0], [215, 38, 30]];
+  const [p, q, t] = v < 0.5 ? [c0, c1, v * 2] : [c1, c2, (v - 0.5) * 2];
+  return `rgb(${lerp(p[0], q[0], t)},${lerp(p[1], q[1], t)},${lerp(p[2], q[2], t)})`;
+}
+function joint(g, x, y, rad, fill) {
+  g.fillStyle = fill; g.strokeStyle = fill === "#dfe4ea" ? C.rule2 : "#fff"; g.lineWidth = 3;
+  g.beginPath(); g.arc(x, y, rad, 0, 2 * Math.PI); g.fill(); g.stroke();
+}
+function drawMap() {
+  const [g, CW, CH] = fit($("map"));
+  const W = 660, H = 460, k = Math.min(CW / W, CH / H), r = window.devicePixelRatio || 1;
+  g.setTransform(r * k, 0, 0, r * k, r * (CW - W * k) / 2, r * (CH - H * k) / 2);
+  const J = Object.fromEntries(S.joints.map((j) => [j.name, j]));
+  const val = (j) => j ? (mapMode === "load" ? j.load : j.heat) : null;
+  const cx = W / 2 - 60, cy = H / 2 + 6, bw = 66, bh = 110;
+  g.fillStyle = C.well; g.strokeStyle = C.rule2; g.lineWidth = 2;
+  g.beginPath(); g.roundRect(cx - bw, cy - bh, 2 * bw, 2 * bh, 14); g.fill(); g.stroke();
+  g.fillStyle = C.ink2; g.font = `600 26px ${FONT}`; g.textAlign = "center"; g.fillText("앞", cx, cy - bh - 14);
+  g.font = `bold 28px ${FONT}`;
+  for (const [leg, [sx, sy]] of Object.entries(LEG_XY)) {
+    const hx = cx + sx * bw, hy = cy + sy * (bh - 22);
+    const dir = [sx, sy * 0.45], n = Math.hypot(...dir), ux = dir[0] / n, uy = dir[1] / n;
+    const pts = [[hx, hy], [hx + ux * 50, hy + uy * 50], [hx + ux * 106, hy + uy * 106 + 20]];
+    g.strokeStyle = C.rule2; g.lineWidth = 7; g.lineCap = "round"; g.lineJoin = "round";
+    g.beginPath(); g.moveTo(...pts[0]); g.lineTo(...pts[1]); g.lineTo(...pts[2]); g.stroke();
+    ["coxa", "femur", "tibla"].forEach((p, i) => joint(g, pts[i][0], pts[i][1], 17, colour(val(J[`${p}_${leg}_joint`]))));
+    g.fillStyle = C.ink; g.textAlign = sx < 0 ? "right" : "left";
+    g.fillText(leg, pts[2][0] + (sx < 0 ? -24 : 24), pts[2][1] + 10);
+  }
+  const ax = W - 60;
+  g.textAlign = "center"; g.fillStyle = C.ink2; g.font = `600 26px ${FONT}`; g.fillText("팔", ax, 34);
+  g.strokeStyle = "#cdb9d6"; g.lineWidth = 7; g.beginPath(); g.moveTo(ax, 60); g.lineTo(ax, 60 + 4 * 76); g.stroke();
+  for (let i = 0; i < 5; i++) {
+    const y = 60 + (4 - i) * 76;
+    joint(g, ax, y, 19, colour(val(J[`joint${i + 1}`])));
+    g.fillStyle = C.ink; g.font = `bold 20px ${FONT}`; g.fillText(`${i + 1}`, ax, y + 7);
+  }
+  const anyEffort = S.joints.some((j) => j.effort !== null), anyTemp = S.joints.some((j) => j.temp !== null);
+  if (mapMode === "load") {
+    $("leg-lo").textContent = "0"; $("leg-hi").textContent = anyEffort ? "토크 한계" : "0.1 rad 차이";
+    $("map-note").textContent = anyEffort ? "· 시뮬 관절 토크" : S.polling ? "· 추정 |목표−위치|" : "· 회색 = 값 없음 (서보 읽기 꺼짐)";
+  } else {
+    $("leg-lo").textContent = "35 °C"; $("leg-hi").textContent = "70 °C";
+    $("map-note").textContent = anyTemp ? "· 서보 온도" : "· 회색 = 값 없음 (서보 읽기 꺼짐)";
+  }
+}
+function fillTable() {
+  const tb = $("jt").tBodies[0];
+  if (tb.rows.length !== S.joints.length) {
+    tb.replaceChildren(...S.joints.map((j) => {
+      const tr = document.createElement("tr");
+      for (let i = 0; i < 7; i++) tr.appendChild(document.createElement("td"));
+      tr.cells[0].textContent = short(j.name); return tr;
+    }));
+  }
+  S.joints.forEach((j, i) => {
+    const c = tb.rows[i].cells;
+    c[1].textContent = deg(j.target); c[2].textContent = deg(j.pos); c[3].textContent = deg(j.err);
+    c[4].textContent = fix(j.effort, 2); c[5].textContent = j.temp ?? ""; c[6].textContent = fix(j.volt, 2);
+    for (const x of c) if (x !== c[0]) { x.classList.toggle("none", x.textContent === ""); if (x.textContent === "") x.textContent = "—"; }
+    c[5].style.color = j.temp >= TEMP.bad ? "var(--bad)" : j.temp >= TEMP.warn ? "var(--warn)" : "";
+  });
+  const reads = S.joints.some((j) => j.temp !== null || j.err !== null || j.effort !== null);
+  $("table-note").hidden = reads;
+  $("table-note").textContent = "— = 값 없음: 서보 읽기 꺼짐 (차이·토크·온도·전압은 서보를 읽을 때만 나옵니다)";
+}
+let logKey = "";
+function fillLog() {
+  const key = S.log.length + (S.log.length ? S.log[S.log.length - 1].join() : "");
+  if (key === logKey) return;
+  logKey = key;
+  const log = $("log"), atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 4;
+  log.replaceChildren(...S.log.map(([t, msg]) => {
+    const d = document.createElement("div"), s = document.createElement("span");
+    s.className = "t"; s.textContent = t + " "; d.append(s, document.createTextNode(msg)); return d;
+  }));
+  if (atBottom) log.scrollTop = log.scrollHeight;
+}
+document.querySelectorAll("#mapmode button").forEach((b) => b.onclick = () => {
+  mapMode = b.dataset.m;
+  document.querySelectorAll("#mapmode button").forEach((x) => x.classList.toggle("sel", x === b));
+  const table = mapMode === "table";
+  $("map-box").hidden = table; $("legend").hidden = table; $("table-box").hidden = !table; if (!table) $("table-note").hidden = true;
+  if (S) render();
+});
+
+// ---------------------------------------------------------------- driving: hold to move, release = stop
+const held = new Set(), MOVE = new Set("wasdqe");
+let wasMoving = false;
+function command() {
+  const k = LEVELS[speed], [lo, hi, ly, lw] = limits;
+  let vx = 0, vy = 0, wz = 0;
+  if (held.has("w")) vx += hi * k;
+  if (held.has("s")) vx += lo * k;
+  if (held.has("q")) vy += ly * k;
+  if (held.has("e")) vy -= ly * k;
+  if (held.has("a")) wz += lw * k;
+  if (held.has("d")) wz -= lw * k;
+  return { vx, vy, wz };
+}
+function showCmd(v) {
+  const [lo, hi, ly, lw] = limits;
+  const put = (id, x, span) => { const f = Math.max(-1, Math.min(1, x / span)) * 50;
+    const e = $(id); e.style.left = (f < 0 ? 50 + f : 50) + "%"; e.style.width = Math.abs(f) + "%"; };
+  put("m-vx", v.vx, Math.max(hi, -lo)); put("m-vy", v.vy, ly); put("m-wz", v.wz, lw);
+  $("n-vx").textContent = `${v.vx.toFixed(2)} m/s`; $("n-vy").textContent = `${v.vy.toFixed(2)} m/s`;
+  $("n-wz").textContent = `${(v.wz * 180 / Math.PI).toFixed(0)} °/s`;
+}
+async function send(v) {
+  showCmd(v);
+  try {
+    const r = await fetch("/cmd", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(v) });
+    if (r.status === 409) showCmd({ vx: 0, vy: 0, wz: 0 });
+  } catch (e) {}
+}
+setInterval(() => {
+  if (held.size) { send(command()); wasMoving = true; }
+  else if (wasMoving) { send({ vx: 0, vy: 0, wz: 0 }); wasMoving = false; }
+}, 100);
+function press(k) {
+  if (k === " ") { held.clear(); send({ vx: 0, vy: 0, wz: 0 }); wasMoving = false; }
+  else if (MOVE.has(k)) {
+    held.add(k); send(command());
+    // walking is off: point at the stations that would turn it on
+    if (S && !isWalking()) document.querySelectorAll('.stn[data-do^="walk"], .stn[data-do="stand"]').forEach((b) => {
+      if (!b.disabled) { b.classList.remove("flash"); void b.offsetWidth; b.classList.add("flash"); } });
+  }
+  showKeys();
+}
+function release(k) { held.delete(k); showKeys(); if (!held.size && wasMoving) { send({ vx: 0, vy: 0, wz: 0 }); wasMoving = false; } }
+function releaseAll() { if (held.size || wasMoving) { held.clear(); send({ vx: 0, vy: 0, wz: 0 }); wasMoving = false; } showKeys(); }
+function showKeys() { document.querySelectorAll(".pad .key").forEach((e) => e.classList.toggle("down", held.has(e.dataset.k))); }
+function setSpeed(s) { speed = s; document.querySelectorAll("#speed button").forEach((b) => b.classList.toggle("sel", +b.dataset.s === s)); }
+window.addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === "escape") { e.preventDefault(); estop(true); return; }
+  if (["1", "2", "3"].includes(k)) { setSpeed(+k); return; }
+  if (k === " " || MOVE.has(k)) { e.preventDefault(); if (!e.repeat) press(k); }
+});
+window.addEventListener("keyup", (e) => { const k = e.key.toLowerCase(); if (MOVE.has(k)) release(k); });
+window.addEventListener("blur", releaseAll);
+document.addEventListener("visibilitychange", () => { if (document.hidden) releaseAll(); });
+document.querySelectorAll(".pad .key").forEach((el) => {
+  el.addEventListener("pointerdown", (e) => { e.preventDefault(); el.setPointerCapture(e.pointerId); press(el.dataset.k); });
+  const up = () => { if (el.dataset.k !== " ") release(el.dataset.k); };
+  el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up);
+});
+document.querySelectorAll("#speed button").forEach((b) => b.onclick = () => setSpeed(+b.dataset.s));
+
+// ---------------------------------------------------------------- emergency stop
+async function estop(on) {
+  if (on) releaseAll();
+  try {
+    await fetch("/estop", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on }) });
+  } catch (e) { alert("비상 정지를 보내지 못했습니다. 로봇 전원 스위치를 쓰세요."); }
+}
+$("estop").onclick = () => {
+  if (S && S.estop) { if (confirm("비상 정지를 해제할까요? 해제하면 다시 조종 명령이 나갑니다.")) estop(false); }
+  else estop(true);
+};
+
+showCmd({ vx: 0, vy: 0, wz: 0 });
+drawScan();
+poll();
+imgLoop("/camera.jpg", $("cam"), () => view !== "depth");
+imgLoop("/depth.jpg", $("dep"), () => view !== "rgb");
+</script>
+</body>
+</html>

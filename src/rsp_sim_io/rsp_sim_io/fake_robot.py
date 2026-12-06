@@ -52,7 +52,8 @@ class FakeRobot(Node):
                               ("battery_mv", 11500), ("scan_frame", "lidar_frame"), ("scan_beams", 450),
                               ("scan_crop_deg", [120.0, 240.0]), ("room_radius", 2.0), ("range_noise", 0.01),
                               ("depth_frame", "depth_cam_frame"), ("depth_width", 640), ("depth_height", 400),
-                              ("depth_hfov_deg", 71.0), ("depth_vfov_deg", 48.0), ("depth_m", 0.4)):
+                              ("depth_hfov_deg", 71.0), ("depth_vfov_deg", 48.0), ("depth_m", 0.4),
+                              ("depth_scene", "plane")):
             p(name, default)
         g = self.g = lambda n: self.get_parameter(n).value  # noqa: E731
         if not g("urdf"):
@@ -68,6 +69,10 @@ class FakeRobot(Node):
         self.pub_scan = self.create_publisher(LaserScan, "scan", 10)
         self.pub_depth = self.create_publisher(Image, "depth", 2)
         self.pub_info = self.create_publisher(CameraInfo, "camera_info", 2)
+        # depth_scene "room" (12/06, a preview of the control page): floor, a wall and a box instead of the
+        # plane at depth_m, and a matching colour picture on `rgb`
+        self.pub_rgb = self.create_publisher(Image, "rgb", 2) if self.g("depth_scene") == "room" else None
+        self.rgb_bytes = None
         self.create_subscription(JointState, "joint_targets", self._targets, 10)
         for hz, fn in ((g("imu_hz"), self._imu), (g("joint_hz"), self._joints), (g("battery_hz"), self._battery),
                        (g("scan_hz"), self._scan), (g("depth_hz"), self._depth)):
@@ -127,7 +132,11 @@ class FakeRobot(Node):
         img.header.stamp, img.header.frame_id = stamp, g("depth_frame")
         img.width, img.height, img.encoding, img.step = w, h, "16UC1", 2 * w
         if self.depth_bytes is None:
-            self.depth_bytes = np.full((h, w), int(g("depth_m") * 1000), dtype=np.uint16).tobytes()
+            if g("depth_scene") == "room":
+                d, rgb = _room(w, h, g("depth_hfov_deg"), g("depth_vfov_deg"))
+                self.depth_bytes, self.rgb_bytes = (d * 1000).astype(np.uint16).tobytes(), rgb.tobytes()
+            else:
+                self.depth_bytes = np.full((h, w), int(g("depth_m") * 1000), dtype=np.uint16).tobytes()
         img.data = self.depth_bytes
         info = CameraInfo()
         info.header = img.header
@@ -138,6 +147,31 @@ class FakeRobot(Node):
         info.distortion_model = "plumb_bob"
         self.pub_depth.publish(img)
         self.pub_info.publish(info)
+        if self.pub_rgb is not None:
+            c = Image()
+            c.header = img.header
+            c.width, c.height, c.encoding, c.step = w, h, "bgr8", 3 * w
+            c.data = self.rgb_bytes
+            self.pub_rgb.publish(c)
+
+
+def _room(w: int, h: int, hfov_deg: float, vfov_deg: float):
+    """A camera 0.36 m above the floor looking level: floor below, a wall 2.4 m ahead, a box 0.8 m ahead
+    and a little right, a gap without readings top-left. -> (depth [m], BGR picture)."""
+    u = (np.arange(w) - w / 2) / (w / 2) * math.tan(math.radians(hfov_deg) / 2)
+    v = (np.arange(h) - h / 2) / (h / 2) * math.tan(math.radians(vfov_deg) / 2)
+    U, V = np.meshgrid(u, v)
+    d = np.full((h, w), 2.4, np.float32)
+    floor = V > 1e-3
+    d = np.where(floor, np.minimum(d, 0.36 / np.maximum(V, 1e-3)), d)
+    box = (U > 0.05) & (U < 0.35) & (V > -0.15) & (d > 0.8)
+    d = np.where(box, 0.8, d).astype(np.float32)
+    d[: h // 6, : w // 5] = 0.0
+    shade = np.clip(255 - 70 * d, 60, 230).astype(np.uint8)
+    rgb = np.stack([shade * 0.9, shade * 0.85, shade * 0.8], -1).astype(np.uint8)
+    rgb[floor & ~box] = (np.stack([shade * 0.55, shade * 0.6, shade * 0.62], -1)[floor & ~box]).astype(np.uint8)
+    rgb[box] = (40, 110, 200)
+    return d, rgb
 
 
 def main():

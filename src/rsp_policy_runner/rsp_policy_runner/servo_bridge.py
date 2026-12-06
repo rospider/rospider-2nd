@@ -18,10 +18,17 @@ robot are the vendor's last COMMANDED positions (the vendor does not read back; 
 were moved with torque off, or the servo table's direction of a joint differs from the vendor's,
 that pose is wrong for the joint and its first move is not slowed. Nothing is sent until
 joint_states with all joints arrived. start_s 0 = the first target goes out as it is.
+
+Restart after a pause (12/06, real robot): the guard's memory of the last pulses was set only once, at the
+node's start. After the page's torque-off the legs sank, and the next stand's first command went out from the
+OLD pose: the legs jumped toward it at top speed, then moved to the stand. Now, when no target came for
+`resync_s` [0.5 s], the next target starts a new blend from the pose the robot is in (joint_states: on our
+board driver the commanded pose, or the measured one while limp). joint_states are followed all the time.
 """
 from __future__ import annotations
 
 import math
+import time
 
 import numpy as np
 import rclpy
@@ -42,6 +49,7 @@ class ServoBridge(Node):
         self.declare_parameter("max_pulse_step", 0)
         self.declare_parameter("duration", 0.0)
         self.declare_parameter("start_s", 2.0)
+        self.declare_parameter("resync_s", 0.5)
         self.declare_parameter("servo_map", "")
         self.declare_parameter("urdf", "")
         self.declare_parameter("limit_factor", 0.95)
@@ -59,6 +67,8 @@ class ServoBridge(Node):
         start_s = float(self.get_parameter("start_s").value)
         self.guard = PulseGuard(self.step, int(math.ceil(start_s * rate)))
         self.current = None
+        self.resync_s = float(self.get_parameter("resync_s").value)
+        self.t_target = None                          # monotonic time of the last target
         self.create_subscription(JointState, "joint_targets", self._on_target, 10)
         self.create_subscription(JointState, "joint_states", self._on_state, 10)
         self.preview = self.create_publisher(JointState, "servo_preview", 10)
@@ -72,8 +82,6 @@ class ServoBridge(Node):
                                f"start over {start_s:.1f} s")
 
     def _on_state(self, m: JointState):
-        if self.guard.last is not None:
-            return
         idx = {n: i for i, n in enumerate(m.name)}
         if all(n in idx for n in self.names):
             self.current = np.array([self.map.rad_to_pulse(n, m.position[idx[n]]) for n in self.names], dtype=float)
@@ -84,6 +92,11 @@ class ServoBridge(Node):
         angle = np.clip(angle, self.lo, self.hi)
         target = np.array([self.map.rad_to_pulse(n, a) if np.isfinite(a) else np.nan
                            for n, a in zip(self.names, angle)], dtype=float)
+        now = time.monotonic()
+        if (self.resync_s > 0 and self.guard.last is not None and self.t_target is not None
+                and now - self.t_target > self.resync_s and self.current is not None):
+            self.guard.last, self.guard.origin, self.guard.n = None, None, 0     # start again from where it is
+        self.t_target = now
         first = self.guard.last is None
         pulse = self.guard.apply(target, self.current)
         if pulse is None:

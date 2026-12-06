@@ -6,6 +6,7 @@
   ... nav:=map map:=<yaml>          + EKF, map + AMCL, Nav2                 (send goals)
   ... nav:=map map:=<yaml> places:=<file> start:=home visit_list:=a,b       (+ visit named places)
   ... arm:=true [arm_armed:=true]   + arm motion, seam / gap, arm servo bridge
+  ... dashboard:=true [servo_poll:=true]  + control page http://<robot>:8080 (drive, E-STOP, motor map)
 
 Before: the vendor's autostart is stopped and only its drivers run
 (`ros2 launch rsp_bringup vendor_drivers.launch.py`; docs/design/robot-stack.md 3).
@@ -23,6 +24,9 @@ Parts (all in namespace /rsp):
   nav_stack.launch.py (rsp_nav)  nav:=slam / map
   visit_places      (rsp_nav)    places:=...
   arm.launch.py     (rsp_arm)    arm:=true
+  dashboard         (rsp_dashboard) dashboard:=true; drives through cmd_gate like a teleop (cmd_vel_teleop),
+                                 E-STOP = cmd_gate's stop latch + arm/stop. servo_poll:=true reads the servos'
+                                 temperature and voltage from the vendor driver, one servo every 0.5 s
 
 The packages of the optional parts are looked up only when the part is switched on, so
 rsp_bringup does not depend on rsp_nav (which depends on rsp_bringup).
@@ -49,7 +53,7 @@ def _setup(context):
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(BRINGUP, "launch", "robot.launch.py")),
             launch_arguments={"namespace": ns, "policy_dir": cfg("policy_dir"), "front_scan": cfg("front_scan"),
-                              "fake": cfg("fake"), "armed": cfg("legs_armed")}.items()),
+                              "fake": cfg("fake"), "fake_scene": cfg("fake_scene"), "armed": cfg("legs_armed")}.items()),
         Node(package="rsp_nav", executable="cmd_gate", name="cmd_gate", namespace=ns, output="screen"),
     ]
     if cfg("teleop") == "joy":
@@ -74,6 +78,15 @@ def _setup(context):
                              "map_origin_file": saved_map.replace(".yaml", "_origin.txt") if saved_map else ""}]))
     elif nav != "none":
         raise RuntimeError(f"nav:={nav}: none, slam or map")
+    if on("dashboard"):
+        out.append(Node(package="rsp_dashboard", executable="dashboard", name="dashboard", namespace=ns, output="screen",
+                        parameters=[{"poll_servos": on("servo_poll"),
+                                     # the mode buttons (stand, walk, torque off): the default pose and the runner
+                                     "policy_dir": cfg("policy_dir"), "legs_armed": on("legs_armed"),
+                                     # the arm: angles from the vendor driver (arm joints included, commanded),
+                                     # targets from our arm node (arm.launch.py, namespace rsp/arm)
+                                     "arm_states": "/controller_manager/joint_states",
+                                     "arm_targets": f"/{ns}/arm/joint_targets"}]))
     if on("arm"):
         ARM = get_package_share_directory("rsp_arm")
         out.append(IncludeLaunchDescription(
@@ -102,5 +115,8 @@ def generate_launch_description():
         arg("arm_armed", default_value="false"),
         arg("arm_lead_s", default_value="0.0", description="arm targets sent ahead by this, as the move time (board-plan.md 10)"),
         arg("fake", default_value="false", description="true: the stand-in robot instead of the vendor drivers"),
+        arg("fake_scene", default_value="plane", description="fake:=true: plane or room (a scene for the control page)"),
+        arg("dashboard", default_value="false", description="true: the control page on port 8080 (rsp_dashboard)"),
+        arg("servo_poll", default_value="false", description="true: the page's motor map reads servo temperature / voltage"),
         OpaqueFunction(function=_setup),
     ])

@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>rsp_hw</name>
+  <version>0.1.0</version>
+  <description>Our driver for the ROSpider controller board (servo bus, IMU, battery, gamepad receiver), with the vendor driver's topic and service names; plus a stand-in board on a pseudo terminal for tests.</description>
+  <maintainer email="noreply@example.com">rospider</maintainer>
+  <license>Apache-2.0</license>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>std_srvs</exec_depend>
+  <exec_depend>diagnostic_msgs</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>rsp_description</exec_depend>
+  <exec_depend>servo_controller_msgs</exec_depend>
+  <exec_depend>ros_robot_controller_msgs</exec_depend>
+  <test_depend>python3-pytest</test_depend>
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

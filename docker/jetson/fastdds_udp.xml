@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Fast DDS profile for our container on the Jetson (12/06): UDP only, no shared memory.
+     The vendor's sensor drivers run on the host as user ubuntu, our container as root (both --net host,
+     --ipc host, ROS_DOMAIN_ID 10). Discovery worked but no data arrived: the shared-memory transport between
+     the two users fails silently. With UDP only on our side, the host's publishers send to us over UDP.
+     Used by docker/jetson/run.sh (FASTRTPS_DEFAULT_PROFILES_FILE). -->
+<profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
+  <transport_descriptors>
+    <transport_descriptor>
+      <transport_id>udp_only</transport_id>
+      <type>UDPv4</type>
+    </transport_descriptor>
+  </transport_descriptors>
+  <participant profile_name="udp_only_participant" is_default_profile="true">
+    <rtps>
+      <userTransports>
+        <transport_id>udp_only</transport_id>
+      </userTransports>
+      <useBuiltinTransports>false</useBuiltinTransports>
+    </rtps>
+  </participant>
+</profiles>
