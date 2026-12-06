@@ -64,6 +64,9 @@ parser.add_argument("--detect", default="depth", choices=["depth", "yolo", "nomi
 parser.add_argument("--laser", action="store_true", help="the laser holder of hardware/laser_tool instead of the rod: the tip "
                     "is the laser's spot --laser_dist ahead of the pointer, 14 mm beside the tool axis; the spot is on the seam")
 parser.add_argument("--laser_dist", type=float, default=0.05)
+parser.add_argument("--model", default="rospider", help="URDF/USD name. rospider_laser_v14 (12/05): the printed laser end "
+                    "effector assembled on the URDF (src/rsp_description/scripts/add_laser_tool.py): its meshes, 110 g and "
+                    "collision shapes instead of the gripper; the pointer on the tool axis; implies --laser")
 parser.add_argument("--arrive", default="", help="dx,dy [m],dyaw [deg]: where the robot stands off its nominal place when it "
                     "arrives (from a navigation run). It then looks, works out how far off it stands and is put right "
                     "(--dock_noise), before the trials' own small offsets")
@@ -72,6 +75,9 @@ parser.add_argument("--servo_hz", type=float, default=5.0)
 parser.add_argument("--servo_gain", type=float, default=0.5)
 AppLauncher.add_app_launcher_args(parser)
 args, _ = parser.parse_known_args()
+TOOL_MODEL = args.model.startswith("rospider_laser")
+if TOOL_MODEL:
+    args.laser = True
 if args.seam_x is None:
     args.seam_x = 0.36 if args.laser else 0.33      # where the tool reaches at 45 deg and the camera still sees (final-plan 8.2, 8.5)
 if args.laser:
@@ -104,8 +110,8 @@ if MODEL:
     from ultralytics import YOLO
     yolo = YOLO(MODEL if os.path.isabs(MODEL) else str(REPO / MODEL))
 
-URDF = REPO / "src/rsp_description/urdf/rospider.urdf"
-USD = REPO / "data/usd/rospider.usd"
+URDF = REPO / "src/rsp_description/urdf" / f"{args.model}.urdf"
+USD = REPO / "data/usd" / f"{args.model}.usd"
 HW = yaml.safe_load((REPO / "src/rsp_description/config/hardware.yaml").read_text())
 TICK = math.radians(0.24)
 W, H, HFOV = 640, 400, 1.288            # Aurora 930 colour-aligned depth, 73.8 deg across (sensors.md 6)
@@ -156,7 +162,7 @@ robot = Articulation(ArticulationCfg(
                                        velocity_limit_sim=5.82, stiffness=args.kp, damping=args.kd, armature=0.01),
         "arm_small": ImplicitActuatorCfg(joint_names_expr=["joint3", "joint4", "joint5"], effort_limit_sim=1.18,
                                          velocity_limit_sim=5.24, stiffness=args.kp, damping=args.kd, armature=0.005),
-        "gripper": ImplicitActuatorCfg(joint_names_expr=["r_joint", "l_.*", "r_.*_joint"], effort_limit_sim=1.18,
+        "gripper": ImplicitActuatorCfg(joint_names_expr=["r_joint"] if TOOL_MODEL else ["r_joint", "l_.*", "r_.*_joint"], effort_limit_sim=1.18,
                                        velocity_limit_sim=5.24, stiffness=20.0, damping=0.5, armature=0.002),
     }))
 
@@ -211,12 +217,19 @@ link5_id = robot.find_bodies("link5")[0][0]
 cam_link_id = robot.find_bodies("depth_cam_link")[0][0]
 # hardware/laser_tool/dimensions.json, in link5: the pointer's axis 14 mm toward +x, its exit 157.1 mm out
 LASER_X, LASER_EXIT, LASER_TAIL = 0.014, 0.1571, 0.0671
+if TOOL_MODEL:                          # from the URDF: gripper_joint (link5 -> gripper_link) + laser_exit_joint
+    import xml.etree.ElementTree as ET
+    _j = {j.get("name"): j for j in ET.parse(URDF).getroot().findall("joint")}
+    _g = np.array([float(v) for v in _j["gripper_joint"].find("origin").get("xyz").split()])
+    _e = np.array([float(v) for v in _j["laser_exit_joint"].find("origin").get("xyz").split()])
+    assert np.allclose(_e[:2], 0) and abs(_g[1]) < 1e-9, "the pointer is expected on gripper_link's z axis"
+    LASER_X, LASER_EXIT = float(_g[0]), float(_g[2] + _e[2])
 TOOL = (LASER_X, 0.0, LASER_EXIT - 0.08 + args.laser_dist) if args.laser else args.tool
 arm_true = Arm(URDF, tool=TOOL)                             # the simulated arm
 arm = Arm(URDF, tool=TOOL, length_scale=args.model_scale)   # the model the commands come from
 cam_model = Arm(URDF, tip="depth_cam_frame", length_scale=args.model_scale)
 TIP_OFF = arm_true.steps[-2][1] + (arm_true.steps[-1][1] if np.any(np.asarray(TOOL) != 0) else 0.0)   # link5 -> tip, in link5
-if args.laser:
+if args.laser and not TOOL_MODEL:
     dark = sim_utils.PreviewSurfaceCfg(diffuse_color=(0.03, 0.03, 0.03))
     shoe = sim_utils.PreviewSurfaceCfg(diffuse_color=(0.85, 0.85, 0.82))
     c = sim_utils.CylinderCfg(radius=0.0065, height=LASER_EXIT - LASER_TAIL, axis="Z", visual_material=dark)
@@ -228,6 +241,7 @@ if args.laser:
         c.func(f"/World/robot/link5/shoe_{'l' if side > 0 else 'r'}", c, translation=(-0.0015, side * 0.01245, 0.0945 + 0.0181 / 2))
     c = sim_utils.CuboidCfg(size=(0.0115, 0.0098, 0.0181), visual_material=shoe)                    # the left shoe's column
     c.func("/World/robot/link5/shoe_col", c, translation=(0.0107, 0.0152, 0.0945 + 0.0181 / 2))
+if args.laser:
     spot_cfg = sim_utils.SphereCfg(radius=0.002, visual_material=sim_utils.PreviewSurfaceCfg(
         diffuse_color=(0.01, 1.0, 0.05), emissive_color=(0.05, 6.0, 0.3)))
     spot_cfg.func("/World/laser_spot", spot_cfg, translation=(0.0, 0.0, -1.0))
@@ -275,6 +289,8 @@ def command(q_arm, steps: int, record=None, phase=0):
         record["q"].append(robot.data.joint_pos[0, arm_ids].cpu().numpy())
         record["cmd"].append(q)
         record["phase"].append(phase)
+        if "clear" in record:
+            record["clear"].append(tool_clearance())
         if "spot" in record:
             sp = laser_spot() if args.laser else None
             record["spot"].append(np.full(3, np.nan) if sp is None else np.linalg.inv(Tb)[:3, :3] @ (sp - Tb[:3, 3]))
@@ -311,11 +327,64 @@ stage = omni.usd.get_context().get_stage()
 OUT = REPO / "data/outputs/weld"
 OUT.mkdir(parents=True, exist_ok=True)
 R_OPT = rpy(-math.pi / 2, 0.0, -math.pi / 2)
-if args.laser:                                    # the gripper closed onto the pointer: the laser is on
+if TOOL_MODEL:                                    # the jaw at ON (r_joint 0.25 = pulse 560): the laser is on
+    robot.data.default_joint_pos[0, names.index("r_joint")] = 0.25
+    target[:] = robot.data.default_joint_pos
+elif args.laser:                                  # the gripper closed onto the pointer: the laser is on
     on = {"r_joint": -0.43, "l_joint": 0.43, "l_in_joint": 0.43, "l_out_joint": 0.43, "r_in_joint": 0.43, "r_out_joint": -0.43}
     for n, v in on.items():
         robot.data.default_joint_pos[0, names.index(n)] = v
     target[:] = robot.data.default_joint_pos
+
+
+def _tool_points():
+    """Points on the tool's surface in its link frames (gripper_link, r_link), from the URDF visuals: STL vertices
+    and the pointer cylinder's outline. For the clearance between the tool and the workpiece."""
+    import struct
+    import xml.etree.ElementTree as ET
+    out = {}
+    for link in ET.parse(URDF).getroot().findall("link"):
+        if link.get("name") not in ("gripper_link", "r_link"):
+            continue
+        pts = []
+        for vis in link.findall("visual"):
+            o = np.array([float(v) for v in vis.find("origin").get("xyz").split()])
+            m, c = vis.find("geometry/mesh"), vis.find("geometry/cylinder")
+            if m is not None:
+                fn = m.get("filename").replace("package://rsp_description/", str(REPO / "src/rsp_description") + "/")
+                b = Path(fn).read_bytes()
+                n = struct.unpack("<I", b[80:84])[0]
+                v = np.frombuffer(b[84:84 + 50 * n], dtype=np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")]))["v"]
+                v = np.unique(np.round(v.reshape(-1, 3).astype(float), 2), axis=0)
+                pts.append(v * float(m.get("scale", "1 1 1").split()[0]) + o)
+            elif c is not None:
+                r_, l_ = float(c.get("radius")), float(c.get("length"))
+                a_ = np.linspace(0, 2 * np.pi, 24, endpoint=False)
+                for z_ in np.linspace(-l_ / 2, l_ / 2, 10):
+                    pts.append(np.stack([r_ * np.cos(a_), r_ * np.sin(a_), np.full_like(a_, z_)], 1) + o)
+        out[link.get("name")] = np.concatenate(pts)
+    return out
+
+
+TOOL_PTS = _tool_points() if TOOL_MODEL else {}
+TOOL_BODY_IDS = {n: robot.find_bodies(n)[0][0] for n in TOOL_PTS}
+WORK_BOXES = {"bench": ((SX + 0.03, 0.0, bench_h / 2), (0.30, 0.50, bench_h)),
+              "plate": ((SX - PLATE_D / 2 + WALL_T, 0.0, SZ - PLATE_T / 2), (PLATE_D, L, PLATE_T)),
+              "wall": ((SX + WALL_T / 2, 0.0, SZ + WALL_H / 2), (WALL_T, L, WALL_H))}
+
+
+def tool_clearance():
+    """Least distance [m] from the tool's surface points to the bench, plate and wall (< 0: inside), and which."""
+    best = (np.inf, "")
+    for n, P in TOOL_PTS.items():
+        T = pose(TOOL_BODY_IDS[n])
+        W_ = P @ T[:3, :3].T + T[:3, 3]
+        for name, (c, size) in WORK_BOXES.items():
+            q_ = np.abs(W_ - np.array(c)) - np.array(size) / 2
+            d_ = np.linalg.norm(np.maximum(q_, 0), axis=1) + np.minimum(q_.max(1), 0)
+            if d_.min() < best[0]:
+                best = (float(d_.min()), name)
+    return best
 
 
 def laser_spot():
@@ -467,7 +536,7 @@ for trial in range(args.trials):
         tag += f"step {math.hypot(tx, ty) * 1000:.0f} mm and {math.degrees(th):+.1f} deg, then "
     set_robot(dx, dy, dyaw)
     tag += f"robot at {dx * 1000:+.0f} mm, {dy * 1000:+.0f} mm, {math.degrees(dyaw):+.1f} deg; "
-    rec = {k: [] for k in ("tip", "axis", "q", "cmd", "phase", "spot")}
+    rec = {k: [] for k in ("tip", "axis", "q", "cmd", "phase", "spot") + (("clear",) if TOOL_MODEL else ())}
 
     # 1-2: look, detect
     seam, note, bgr, depth = look(args.seed + trial)
@@ -567,11 +636,17 @@ for trial in range(args.trials):
         s["spot_rms_mm"], s["spot_max_mm"], s["spot_cover_pct"] = float(np.sqrt(np.mean(dist**2)) * 1000), float(dist.max() * 1000), float(bins.mean() * 100)
         line_ += (f"; LASER SPOT {s['spot_rms_mm']:.2f} mm RMS from the seam (max {s['spot_max_mm']:.2f}), within 2 mm over "
                   f"{s['spot_cover_pct']:.0f} % of the seam, on the work {ok_.mean() * 100:.0f} % of the time")
+    if TOOL_MODEL:
+        cl = rec["clear"]
+        cp = [c for c, p_ in zip(cl, rec["phase"]) if p_ == PASS]
+        s["clear_pass_mm"], s["clear_all_mm"] = min(c[0] for c in cp) * 1000, min(c[0] for c in cl) * 1000
+        line_ += (f"; TOOL to the work: least {s['clear_pass_mm']:.1f} mm in the pass ({min(cp)[1]}), "
+                  f"{s['clear_all_mm']:.1f} mm over the run ({min(cl)[1]})")
     if servo_on:
         line_ += f"; picture correction ({args.servo_mode}) {n_fix} looks ({n_lost} unusable), last {np.linalg.norm(corr) * 1000:.2f} mm"
     rows.append(tag + det + line_)
     print(rows[-1], flush=True)
-    traces[f"t{trial + 1}"] = {**{k: np.array(v) for k, v in rec.items()}, "seam_true": np.stack([seam_true.a, seam_true.b]),
+    traces[f"t{trial + 1}"] = {**{k: np.array([c[0] for c in v] if k == "clear" else v) for k, v in rec.items()}, "seam_true": np.stack([seam_true.a, seam_true.b]),
                                "seam_found": np.stack([seam.a, seam.b]), "score": s}
 
 if writer is not None:
@@ -585,8 +660,9 @@ ok = [tr["score"] for tr in traces.values()]
 if ok:
     print(f"WELD_END {len(ok)}/{args.trials} passes run; side RMS median {np.median([s['side_rms_mm'] for s in ok]):.2f} mm, "
           f"worst {max(s['side_rms_mm'] for s in ok):.2f} mm; covered median {np.median([s['cover_pct'] for s in ok]):.0f} %; "
-          f"tool {args.tool * 1000:.0f} mm, model scale {args.model_scale}, noise {not args.no_noise}, "
-          f"detect {args.detect}, picture correction {args.servo_mode if servo_on else 'off'}, laser {args.laser}"
+          f"tool {'laser spot ' + str(round(args.laser_dist * 1000)) + ' mm past the pointer' if args.laser else str(round(args.tool * 1000)) + ' mm'}, model scale {args.model_scale}, noise {not args.no_noise}, "
+          f"detect {args.detect}, picture correction {args.servo_mode if servo_on else 'off'}, laser {args.laser}, model {args.model}"
+          + (f"; tool to the work least {min(s['clear_pass_mm'] for s in ok):.1f} mm in the passes" if TOOL_MODEL else "")
           + (f"; laser spot seen by the arm camera in {n_spot_seen}/{n_spot_checks} looks during the passes" if args.laser else ""), flush=True)
 else:
     print(f"WELD_END 0/{args.trials} passes run", flush=True)
