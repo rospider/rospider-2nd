@@ -2,7 +2,7 @@
 
 사용자 요청(11/16): 삼각보행 위에 보정을 얹는 지금 방식과 별개로, 관절 걸음새를 주지 않고 처음부터 학습해 본다. 잘 알려진 공개 설계를 가져오고, 육족이 빠지는 함정을 피하도록 보상을 설계한다.
 
-이 문서는 설계와 근거, 진행 기록입니다. 출처 원문과 숫자는 `research_notes/scratch-rl/sources.md`에 있습니다(Opus 조사, 11/16). 지금 쓰는 정책(v5)은 `docs/design/v5-plan.md`입니다.
+이 문서는 설계와 근거, 진행 기록입니다. 출처 원문과 숫자는 [docs/research/scratch-rl/sources.md](../research/scratch-rl/sources.md)에 있습니다(Opus 조사, 11/16). 지금 쓰는 정책(v5)은 `docs/design/v5-plan.md`입니다.
 
 ## 1. 예전에 실패한 이유
 

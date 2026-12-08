@@ -200,7 +200,8 @@ ROS 2 프로젝트와 Isaac Lab 확장에서 흔히 쓰는 배치를 따릅니�
 | `src/` | 우리 ROS 2 패키지. 이름은 `rsp_` 접두어 | 추적 |
 | `rl/` | 학습 계층. Isaac Lab 확장 템플릿 형식(`source/rsp_rl/` + `setup.py`) | 추적 |
 | `tools/` | 보조 스크립트, 젯슨 도구(`tools/jetson/`) | 추적 |
-| `docs/` | 설계 결정, 젯슨 기록(`docs/jetson/`), 문제 기록(`docs/issues/`) | 추적 |
+| `docs/` | 설계 결정, 설계안(`docs/design/`), 실험 기록(`docs/experiments/`), 젯슨 기록(`docs/jetson/`), 문제 기록(`docs/issues/`), 조사 자료(`docs/research/`) | 추적 |
+| `hardware/` | 3D 출력 부품: 생성 스크립트, 출력용 STL, 검사 결과. 부품마다 폴더 하나(`laser_tool/`, `leg_servo_mock/`) | 추적 |
 | `deps.repos` | 외부 저장소 주소와 고정 커밋 (vcstool 형식) | 추적 |
 | `colcon_defaults.yaml` | colcon 기본 설정 | 추적 |
 | `third_party/` | `deps.repos`로 받은 외부 저장소. 고치지 않음 | 제외 |
@@ -225,6 +226,14 @@ ROS 2 프로젝트와 Isaac Lab 확장에서 흔히 쓰는 배치를 따릅니�
   - `PYTHONDONTWRITEBYTECODE=1`로 `third_party/`에 캐시 파일이 생기지 않게 합니다.
 - **외부 코드를 고칠 일이 생기면:** `third_party/`를 직접 고치지 않습니다. 생성 스크립트(예: `src/rsp_description/scripts/make_urdf.py`)나 감싸는 코드(`rl/source/rsp_rl/rsp_rl/compat/`)로 처리합니다.
 - **문제 기록의 공개 범위:** `docs/issues/`의 내용은 비공개 저장소 안에서만 공유합니다. Hiwonder 공식 저장소 같은 외부에는 올리지 않습니다.
+- **2026-12-09 정리:** 파일 한두 개짜리 최상위 폴더를 위 표의 자리로 옮겼습니다. 내용은 고치지 않았고, `git mv`로 옮겨 기록이 이어집니다.
+  - `setting-jetson/docs/SERVO_MAP.md` → `docs/jetson/SERVO_MAP.md`
+  - `reports/`와 `research_notes/` → `docs/research/`. 최종 목표 조사는 보고서와 근거 노트를 `docs/research/final-goal/` 한 폴더에 모았습니다. 폴더 이름의 공백과 한글은 링크마다 `%20` 인코딩이 필요해서 영문으로 바꿨습니다.
+  - `reference/rospider_ui_v3_lite.{png,html}` → `src/rsp_dashboard/reference/`. 시연 페이지의 시안이라 그 패키지 옆에 둡니다. 설치 대상(`web/`)이 아니어서 빌드에는 영향이 없습니다.
+  - git 밖에 있던 레이저 도구 벽 두께 측정 스크립트 → `hardware/laser_tool/common/wrist_walls.py`. README가 가리키는 스크립트는 저장소 안에 있어야 다시 잴 수 있습니다.
+  - **그대로 둔 것:**
+    - `tools/`는 나누지 않았습니다. 스크립트가 문서와 셸 스크립트에서 경로로 불려서, 옮기는 양에 비해 얻는 게 적습니다.
+    - 레이저 도구의 옛 판 폴더(v1~v17)도 옮기지 않았습니다. 새 판 스크립트가 옆 폴더(`v1/draw_v1.py`, `common/`)를 읽고, `add_laser_tool.py`가 `v14`를 읽습니다. 옮기면 옛 판을 다시 만들 수 없습니다. 판 목록은 `hardware/laser_tool/README.md` 머리의 표로 정리합니다.
 
 ### 11. 로봇 모델은 공식 모델 전체에서 만들고, 고친 내용은 생성 스크립트에 둔다
 
@@ -277,7 +286,7 @@ The v1 tasks (incremental action, rospider-rl's reward set) never got past the f
 
 ### 14. 최종 목표: 이동, 음성, LLM, 용접선 추종 모사 (2026-11-14)
 
-최종 목표를 아래 넷으로 정했습니다(사용자 결정). 근거 자료는 [reports/ROSpider 용접 추종 음성 LLM 조사.md](../reports/ROSpider%20용접%20추종%20음성%20LLM%20조사.md)이고, 조사 노트는 `research_notes/`에 있습니다. 보고서의 수치는 문서, 코드, 공개 자료에서 온 것이며 실물 측정값은 없습니다.
+최종 목표를 아래 넷으로 정했습니다(사용자 결정). 근거 자료는 [research/final-goal/report.md](research/final-goal/report.md)이고, 조사 노트는 같은 폴더(`docs/research/final-goal/`)에 있습니다. 보고서의 수치는 문서, 코드, 공개 자료에서 온 것이며 실물 측정값은 없습니다.
 
 1. 팔 끝으로 용접선(이음매나 선)을 실제 용접 없이 따라간다.
 2. 로봇이 목표 지점까지 스스로 이동한다.
@@ -313,7 +322,7 @@ The v1 tasks (incremental action, rospider-rl's reward set) never got past the f
 
 ### 15. v5: 기준 걸음새, 보상, 센서 융합을 단계별로 고친다 (2026-11-16)
 
-11/15~16 조사(`research_notes/hexapod-rl-sensor-fusion/`)와 v4 실험 기록을 바탕으로 고칠 순서를 정했습니다(사용자 승인 11/16: "문서로 남기고 진행"). 계획과 진행 기록은 [design/v5-plan.md](design/v5-plan.md)에 있습니다.
+11/15~16 조사([research/hexapod-rl-sensor-fusion/](research/hexapod-rl-sensor-fusion/))와 v4 실험 기록을 바탕으로 고칠 순서를 정했습니다(사용자 승인 11/16: "문서로 남기고 진행"). 계획과 진행 기록은 [design/v5-plan.md](design/v5-plan.md)에 있습니다.
 
 | 정한 것 | 이유 |
 | --- | --- |

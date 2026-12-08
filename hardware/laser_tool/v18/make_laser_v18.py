@@ -3,7 +3,7 @@
 
 User (12/08, screwing the v17 body onto the wrist): it cracked at the part that joins the arm; it is thin,
 and the screw holes are in the right place but have no room. Measured on v17_body.stl (ray march, 
-data/outputs/laser_check/wrist_walls.py): the wall round the head counterbores was 0.98 mm on the +y screw
+../common/wrist_walls.py): the wall round the head counterbores was 0.98 mm on the +y screw
 (toward the body's +y face) and 1.3 mm on the other two (toward link5's centre screw pocket), 2.0-2.3 mm round
 the through holes; the M2 holes were dia 2.4 (they print small: the bush's dia 2.4 was already too tight in v16).
 Changes (every M2 hole of the tool, not only the cracked one):

@@ -1,6 +1,6 @@
 """Leg odometry core, without ROS: body velocity from the feet that stand on the ground.
 
-Why (docs/design/v5-plan.md F1, research_notes/hexapod-rl-sensor-fusion/sensor_fusion.md 2):
+Why (docs/design/v5-plan.md F1, docs/research/hexapod-rl-sensor-fusion/sensor_fusion.md 2):
 the earlier plan took odometry as "commanded velocity x a factor". That ignores what the
 walking policy actually does (v4 walks backward at 55 % and sideways at 63-75 % of the command)
 and any slipping. The robot has no foot contact sensors and no torque reading, so the public

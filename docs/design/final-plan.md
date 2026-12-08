@@ -10,7 +10,7 @@
 | 공시 | 제조사나 판매처가 밝힌 값. 실물로 확인하지 않음 |
 | 추정 | 위 값에서 계산했거나 미루어 본 값. 실측으로 바꿔야 함 |
 
-실물에서 걷거나 팔을 움직여 잰 값은 아직 없습니다. 조사 근거는 [reports/ROSpider 용접 추종 음성 LLM 조사.md](../../reports/ROSpider%20용접%20추종%20음성%20LLM%20조사.md)에 있습니다.
+실물에서 걷거나 팔을 움직여 잰 값은 아직 없습니다. 조사 근거는 [docs/research/final-goal/report.md](../research/final-goal/report.md)에 있습니다.
 
 ## 1. 목표와 성공 기준
 
@@ -616,7 +616,7 @@ $ISAAC_PY -m pip install --no-deps --target /home/dev/rospider/data/pydeps ultra
 ## 출처
 
 - 실험과 실물 기록: [experiments/2026-11-08-stairs-training.md](../experiments/2026-11-08-stairs-training.md), [design/stairs-training.md](stairs-training.md), [design/deployment.md](deployment.md), [jetson/JETSON_SETUP.md](../jetson/JETSON_SETUP.md)
-- 조사 보고서: [reports/ROSpider 용접 추종 음성 LLM 조사.md](../../reports/ROSpider%20용접%20추종%20음성%20LLM%20조사.md)
+- 조사 보고서: [docs/research/final-goal/report.md](../research/final-goal/report.md)
 - HX-35H 사양(판매처): <https://openelab.io/products/hx-35h-bus-servo>
 - Jetson용 ROS 컨테이너와 `onnxruntime`: <https://hub.docker.com/r/dustynv/ros/tags>, <https://forums.developer.nvidia.com/t/getting-cuda-acceleration-for-onnx-on-jetson-orin-nano-with-jetpack-6-2/344745>
 - Jetson 백업: <https://support.connecttech.com/hc/en-us/articles/33142872284315-Jetson-Cloning-using-L4T-Backup-and-Restore>, <https://forums.developer.nvidia.com/t/backup-and-restore-fails-on-orin-nano-unrecognized-module-sku-due-to-script-using-wrong-jetpack-version/351862>

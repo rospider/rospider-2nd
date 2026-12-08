@@ -1,7 +1,7 @@
 """Rsp-Scratch-v1: walking learned from scratch, with no joint-space gait prior (flat ground first).
 
 Why (user request 2026-11-16; docs/design/scratch-plan.md; sources in
-research_notes/scratch-rl/sources.md): every policy since v3 is a residual on a hand-made tripod
+docs/research/scratch-rl/sources.md): every policy since v3 is a residual on a hand-made tripod
 gait. This task is the comparison: the policy sets all 18 joint targets itself,
 target = stance + RSP_ACT_SCALE [0.5] * a. Two arms:
 

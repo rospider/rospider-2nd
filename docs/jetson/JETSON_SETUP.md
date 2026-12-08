@@ -12,6 +12,7 @@ ROSpider 실물(Ultimate 키트)의 젯슨을 세팅하면서 실제로 진행�
   - 로봇을 움직이는 일과 드라이버를 끄고 켜는 일은 그때마다 사용자 지시가 있을 때만 합니다. 11/17의 받침대 위 구동 기록은 [실측 문서](../experiments/2026-11-17-robot-readonly-measurement.md) 14절과 16절에 있습니다.
 - 젯슨 기록은 이 문서(`docs/jetson/`), 젯슨용 도구는 `tools/jetson/`에 둡니다.
 - 젯슨에 들어 있는 코드의 복사본과 목록은 [JETSON_CODE_BACKUP.md](JETSON_CODE_BACKUP.md)에 있습니다(2026-11-24).
+- 서보 ID와 다리·관절 위치 표는 [SERVO_MAP.md](SERVO_MAP.md)에 있습니다(2026-12-09에 `setting-jetson/docs/`에서 옮김).
 
 ## 기준 문서
 

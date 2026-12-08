@@ -228,4 +228,4 @@ ROSpider(Jetson Orin Nano판, Ultimate 키트)에서 읽을 수 있는 모든 �
 - Hiwonder Aurora930 Pro 문서. `deptrum-ros-driver-aurora930` v0.2.11(제3자 사본).
 - Hiwonder 버스 서보 프로토콜 문서. HX-35H, HTS-20H, HX-12H 판매 페이지(검색 요약으로 읽음. 원문 재확인 필요).
 - RRC Lite 펌웨어(제3자 사본. ROSpider용 빌드인지 불명). QMI8658C 데이터시트(QST).
-- URL과 자료끼리 다른 점은 [research_notes/sensors/sources.md](../../research_notes/sensors/sources.md)에 있습니다.
+- URL과 자료끼리 다른 점은 [docs/research/sensors/sources.md](../research/sensors/sources.md)에 있습니다.

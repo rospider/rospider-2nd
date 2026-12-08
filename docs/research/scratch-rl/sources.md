@@ -15,7 +15,7 @@ What was already tried in this repo (read in source: `rl/source/rsp_rl/rsp_rl/ta
 
 Marking used below:
 - **[read]** = I opened the file or paper text myself on 2026-11-16 and copied the value.
-- **[read 11-15]** = opened by the earlier session (`research_notes/hexapod-rl-sensor-fusion/rl_repos_rewards.md`),
+- **[read 11-15]** = opened by the earlier session (`docs/research/hexapod-rl-sensor-fusion/rl_repos_rewards.md`),
   not re-opened today.
 - **[secondary]** = from an abstract, search summary, or memory; not verified.
 - **[inference]** = my own reasoning or arithmetic, not from a source.

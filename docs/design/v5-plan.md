@@ -1,6 +1,6 @@
 # v5 계획: 보행 정책과 센서 융합 고치기 (2026-11-16)
 
-11/15~16 조사([research_notes/hexapod-rl-sensor-fusion/](../../research_notes/hexapod-rl-sensor-fusion/))와 v4 실험 기록([2026-11-14-v4-mixed.md](../experiments/2026-11-14-v4-mixed.md))을 바탕으로, 무엇을 어떤 순서로 고칠지 정리한 문서입니다.
+11/15~16 조사([docs/research/hexapod-rl-sensor-fusion/](../research/hexapod-rl-sensor-fusion/))와 v4 실험 기록([2026-11-14-v4-mixed.md](../experiments/2026-11-14-v4-mixed.md))을 바탕으로, 무엇을 어떤 순서로 고칠지 정리한 문서입니다.
 **11/16 사용자 승인("문서로 남기고 진행").** A~F를 진행합니다. G(실물 식별)는 로봇을 움직이므로 이 승인에 넣지 않았습니다. 결정 요약은 [ARCHITECTURE.md](../ARCHITECTURE.md) 결정 15, 진행 기록은 이 문서 6절입니다.
 
 수치의 종류는 final-plan.md와 같습니다(기록, 공시, 추정). 가중치와 범위는 대부분 추정이며, 각 단계의 통과 기준으로 걸러냅니다.
@@ -174,7 +174,7 @@ D 결과에 따라 범위를 정합니다. 관측을 바꾸는 항목을 한 번
 
 ### G. 실물 식별 (승인 필요, 로봇을 움직임)
 
-승인 전에는 하지 않습니다. 절차는 [servo_sim2real.md](../../research_notes/hexapod-rl-sensor-fusion/servo_sim2real.md)에 있습니다.
+승인 전에는 하지 않습니다. 절차는 [servo_sim2real.md](../research/hexapod-rl-sensor-fusion/servo_sim2real.md)에 있습니다.
 
 | # | 할 일 | 얻는 값 |
 | --- | --- | --- |

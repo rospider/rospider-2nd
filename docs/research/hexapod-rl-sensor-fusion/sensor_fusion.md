@@ -2,7 +2,7 @@
 
 조사일: 2026-11-15. 대상: Hiwonder ROSpider (버스 서보 18개, 위치만 되읽기 약 18 Hz, 발 접촉 센서 없음), IMU, LD19 2D 라이다, 팔에 단 깊이 카메라(71 × 48°, 0.3–3 m), Jetson Orin Nano 8GB, ROS 2 Humble(Docker), CPU 위주.
 
-이미 정해진 것(`docs/design/final-plan.md` 3, 6, 7절, `research_notes/ROSpider 용접 추종 음성 LLM 조사/hexapod_navigation.md`)은 다시 쓰지 않습니다. 이 문서는 그 계획의 약한 곳 네 가지(주행 거리, 높이 지도, 흔들리는 라이다, 정책 관측)를 고치는 방법만 다룹니다.
+이미 정해진 것(`docs/design/final-plan.md` 3, 6, 7절, [docs/research/final-goal/hexapod_navigation.md](../final-goal/hexapod_navigation.md))은 다시 쓰지 않습니다. 이 문서는 그 계획의 약한 곳 네 가지(주행 거리, 높이 지도, 흔들리는 라이다, 정책 관측)를 고치는 방법만 다룹니다.
 
 ## 근거 표시
 

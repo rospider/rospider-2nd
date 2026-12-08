@@ -44,24 +44,38 @@ rospider/
 ├── rospider               환경 명령 (./rospider help)
 ├── deps.repos             외부 저장소 주소와 고정 커밋 (vcstool 형식)
 ├── colcon_defaults.yaml   colcon 설정 (src/ 전체 + 공식 메시지 패키지 2개)
-├── docker/                이미지, compose, 셸 설정, DDS 설정
+├── docker/                이미지, compose, 셸 설정, DDS 설정, 젯슨 컨테이너
 ├── docs/
 │   ├── ARCHITECTURE.md    설계 결정
-│   ├── design/            설계안 (계단 학습 재설계)
+│   ├── design/            설계안 (계단 학습, 센서, 보드, 내비, 최종 계획)
 │   ├── experiments/       실험 기록
-│   ├── jetson/            젯슨 세팅 기록
-│   └── issues/            문제 기록 (URDF 점검·질량, 젯슨 변경 내역)
+│   ├── jetson/            젯슨 세팅 기록, 서보 번호표 (SERVO_MAP.md)
+│   ├── issues/            문제 기록 (URDF 점검·질량, 젯슨 변경 내역)
+│   └── research/          조사 자료 (최종 목표 보고서와 근거 노트, 강화학습·센서 조사)
 ├── src/                   ROS 2 패키지 (rsp_*)
-│   ├── rsp_description/   URDF (공식 모델에서 생성: 전체 rospider, 보행 rospider_walk), 하드웨어 값
-│   ├── rsp_policy_runner/ 정책 노드 (뼈대)
-│   ├── rsp_sim_io/        시뮬에서 공식 토픽 흉내 (뼈대)
-│   └── rsp_bringup/       launch, 설정 (뼈대)
+│   ├── rsp_description/   URDF (측정 질량 반영 모델과 비교용 원본), 하드웨어 값
+│   ├── rsp_bringup/       시뮬·실기체 launch와 설정
+│   ├── rsp_sim_io/        Isaac Sim에서 공식 토픽 흉내 (서보 모델, 관절 읽기 한계, IMU)
+│   ├── rsp_policy_runner/ 학습한 보행 정책(ONNX) 실행 (PC 시뮬과 젯슨 공용)
+│   ├── rsp_hw/            제어 보드 드라이버 (서보 버스, IMU, 배터리, 게임패드), 시험용 가짜 보드
+│   ├── rsp_sensors/       공식 토픽을 표준 메시지로 바꾸는 어댑터, 주기·상태 감시, 읽기 전용 보정 도구
+│   ├── rsp_scan_level/    걷는 중 2D 라이다 스캔 보정 (IMU 기울기, 바닥 맞은 빔 제거)
+│   ├── rsp_odom/          발 접촉 센서 없는 다리 오도메트리
+│   ├── rsp_nav/           Nav2 설정, 이름 붙인 장소 표, 장소 방문 노드
+│   ├── rsp_teleop/        게임패드·키보드 수동 조종
+│   ├── rsp_arm/           팔 기구학, 팔 끝으로 선 따라가기 (용접 추종 흉내)
+│   └── rsp_dashboard/     조종 웹 페이지와 시연 페이지 (reference/에 시연 페이지 시안)
 ├── rl/                    학습 계층, Isaac Lab 확장 형식 (ROS 패키지 아님)
 │   ├── scripts/           실행 스크립트
 │   └── source/rsp_rl/     pip로 설치하는 패키지
+├── hardware/              3D 출력 부품 (출력 공차 규칙은 hardware/README.md)
+│   ├── laser_tool/        팔 끝 레이저 엔드이펙터, 판별 폴더 v1~v18
+│   └── leg_servo_mock/    다리 서보 HX-35H 자리에 끼우는 돌지 않는 목업
 ├── tools/
 │   ├── fetch_deps.py      deps.repos대로 외부 저장소 받기
-│   └── jetson/            젯슨 서보 읽기·시험 도구 (실물을 움직이는 도구 포함, 승인 후 사용)
+│   ├── *.py               시뮬 결과 분석·그림 (계단, 내비, SLAM, 오도메트리, 견고성)
+│   ├── *.sh               시뮬 실행 묶음 (계단, 내비, 용접 과제, 견고성 평가, 스택 점검)
+│   └── jetson/            젯슨 서보 읽기·시험·배포 도구 (실물을 움직이는 도구 포함, 승인 후 사용)
 │
 │  아래는 git 제외
 ├── third_party/           ./rospider deps로 받은 외부 저장소 (고치지 않음)
