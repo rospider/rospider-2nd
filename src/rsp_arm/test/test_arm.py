@@ -73,3 +73,17 @@ def test_servo_limits_narrow_the_urdf_limits():
     assert abs(arm.lower[3] - (80 - 500) * pulse) < 1e-9          # ID 22 stops at 80
     assert abs(arm.upper[0] - (980 - 500) * pulse) < 1e-9         # ID 19 stops at 980
     assert abs(arm.lower[1] + 2.09) < 0.01                         # ID 20: the URDF's limit stays
+
+
+def test_freeze_holds_the_joint_and_reaches_the_position():
+    # 12/10: joint2 replaced by a rigid mock-up (hardware/arm_servo_mock): ik keeps it and solves the position
+    arm = Arm(URDF).freeze(1, -math.pi / 2)
+    q_true = np.array([0.2, -math.pi / 2, 1.0, -1.4, 0.0])
+    want = arm.pose(q_true)
+    got, ok = arm.ik(want[:3], want[3] + math.radians(5), [0.0, 0.3, 0.8, -1.2, 0.0])
+    assert ok
+    assert got[1] == -math.pi / 2
+    assert np.abs(arm.fk(got)[0] - want[:3]).max() < 3e-4
+    # a pitch the held arm cannot take at that point is refused
+    _, ok = arm.ik(want[:3], want[3] + math.radians(40), got)
+    assert not ok

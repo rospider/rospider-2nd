@@ -71,6 +71,13 @@ parser.add_argument("--arrive", default="", help="dx,dy [m],dyaw [deg]: where th
                     "arrives (from a navigation run). It then looks, works out how far off it stands and is put right "
                     "(--dock_noise), before the trials' own small offsets")
 parser.add_argument("--dock_noise", default="0.005,1.0", help="how well the body is put right after the first look: m, deg (sd)")
+parser.add_argument("--freeze_j2", type=float, default=None, help="hold joint2 at this angle [rad] (12/10: the broken "
+                    "joint2 servo replaced by the rigid mock-up hardware/arm_servo_mock): the plan, the view pose and every "
+                    "correction use joint1, joint3 and joint4 only (rsp_arm Arm.freeze); the simulated joint2 is held there")
+parser.add_argument("--look_back", type=float, default=0.0, help="[m] (12/10, joint2 held): the first look is taken "
+                    "standing this much further back (the camera needs 0.31 m to the seam and, with joint2 held in the "
+                    "weld pose, cannot draw back); then the robot steps forward by it, off by --dock_noise, and the seam it "
+                    "saw is moved by the step it MEANT to take")
 parser.add_argument("--servo_hz", type=float, default=5.0)
 parser.add_argument("--servo_gain", type=float, default=0.5)
 AppLauncher.add_app_launcher_args(parser)
@@ -145,6 +152,10 @@ SEAM_W = Seam(np.array([SX, L / 2, SZ]), np.array([SX, -L / 2, SZ]), np.array([0
 
 # ---- robot
 EFFORT = {"joint1": 1.96, "joint2": 3.43}
+# the mock-up is rigid: a held joint2 gets a stiff, strong drive instead of the servo's (no sag under the arm's weight)
+KP2, KD2 = (1e5, 1e3) if args.freeze_j2 is not None else (args.kp, args.kd)
+if args.freeze_j2 is not None:
+    EFFORT["joint2"] = 1e4
 robot = Articulation(ArticulationCfg(
     prim_path="/World/robot",
     spawn=sim_utils.UsdFileCfg(
@@ -159,7 +170,8 @@ robot = Articulation(ArticulationCfg(
         "legs": ImplicitActuatorCfg(joint_names_expr=["coxa_.*", "femur_.*", "tibla_.*"], effort_limit_sim=2.45,
                                     velocity_limit_sim=5.82, stiffness=100.0, damping=2.0, armature=0.01),
         "arm_big": ImplicitActuatorCfg(joint_names_expr=["joint1", "joint2"], effort_limit_sim=EFFORT,
-                                       velocity_limit_sim=5.82, stiffness=args.kp, damping=args.kd, armature=0.01),
+                                       velocity_limit_sim=5.82, stiffness={"joint1": args.kp, "joint2": KP2},
+                                       damping={"joint1": args.kd, "joint2": KD2}, armature=0.01),
         "arm_small": ImplicitActuatorCfg(joint_names_expr=["joint3", "joint4", "joint5"], effort_limit_sim=1.18,
                                          velocity_limit_sim=5.24, stiffness=args.kp, damping=args.kd, armature=0.005),
         "gripper": ImplicitActuatorCfg(joint_names_expr=["r_joint"] if TOOL_MODEL else ["r_joint", "l_.*", "r_.*_joint"], effort_limit_sim=1.18,
@@ -228,6 +240,9 @@ TOOL = (LASER_X, 0.0, LASER_EXIT - 0.08 + args.laser_dist) if args.laser else ar
 arm_true = Arm(URDF, tool=TOOL)                             # the simulated arm
 arm = Arm(URDF, tool=TOOL, length_scale=args.model_scale)   # the model the commands come from
 cam_model = Arm(URDF, tip="depth_cam_frame", length_scale=args.model_scale)
+if args.freeze_j2 is not None:
+    arm.freeze(1, args.freeze_j2)
+    cam_model.freeze(1, args.freeze_j2)
 TIP_OFF = arm_true.steps[-2][1] + (arm_true.steps[-1][1] if np.any(np.asarray(TOOL) != 0) else 0.0)   # link5 -> tip, in link5
 if args.laser and not TOOL_MODEL:
     dark = sim_utils.PreviewSurfaceCfg(diffuse_color=(0.03, 0.03, 0.03))
@@ -250,7 +265,8 @@ elif args.tool:
                                 visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=(0.9, 0.5, 0.1)))
     rod.func("/World/robot/link5/rod", rod, translation=(0.0, 0.0, 0.08 + args.tool / 2))
 
-view = view_pose(cam_model, np.array([args.seam_x, 0.0, args.seam_z]))
+XL = args.seam_x + args.look_back                 # where the seam is expected from where the robot looks
+view = view_pose(cam_model, np.array([XL, 0.0, args.seam_z]))
 if view is None:
     print("WELD_END no view pose: the camera cannot get 0.31 m away from the expected seam", flush=True)
     os._exit(1)
@@ -456,7 +472,7 @@ def set_robot(x, y, yaw):
     command(Q_VIEW, int(1.0 / PHYS_DT))                       # settle in the view pose
 
 
-NOMINAL = Seam(np.array([args.seam_x, L / 2, args.seam_z]), np.array([args.seam_x, -L / 2, args.seam_z]), np.array([0.0, -1.0, 0.0]),
+NOMINAL = Seam(np.array([XL, L / 2, args.seam_z]), np.array([XL, -L / 2, args.seam_z]), np.array([0.0, -1.0, 0.0]),
                (N1, N2), (N1 + N2) / math.sqrt(2), 90.0, 0.0, 0)
 
 
@@ -475,7 +491,7 @@ def look(seed_):
         # robot's own place and heading may be off by centimetres and degrees, the height is not),
         # lying flat, within 0.2 m of where its middle is expected. The bench standing on the floor
         # makes another inside corner 66 mm lower.
-        want = Rc.T @ (np.array([args.seam_x, 0.0, args.seam_z]) - pc)
+        want = Rc.T @ (np.array([XL, 0.0, args.seam_z]) - pc)
 
         def at_work_height(p0_c, v_c):
             p_b, v_b = pc + Rc @ p0_c, Rc @ v_c
@@ -534,12 +550,22 @@ for trial in range(args.trials):
         ca, sa = math.cos(ayaw_), math.sin(ayaw_)
         dx, dy, dyaw = ax_ + ca * tx - sa * ty, ay_ + sa * tx + ca * ty, ayaw_ + th
         tag += f"step {math.hypot(tx, ty) * 1000:.0f} mm and {math.degrees(th):+.1f} deg, then "
-    set_robot(dx, dy, dyaw)
+    lb = args.look_back
+    set_robot(dx - lb * math.cos(dyaw), dy - lb * math.sin(dyaw), dyaw)
     tag += f"robot at {dx * 1000:+.0f} mm, {dy * 1000:+.0f} mm, {math.degrees(dyaw):+.1f} deg; "
     rec = {k: [] for k in ("tip", "axis", "q", "cmd", "phase", "spot") + (("clear",) if TOOL_MODEL else ())}
 
     # 1-2: look, detect
     seam, note, bgr, depth = look(args.seed + trial)
+    if lb > 0.0:
+        # step forward by lb: the robot lands off by the dock noise; the seam it saw is moved by the step it meant
+        ex, ey, eyaw = rng.normal(0, dock_m), rng.normal(0, dock_m), math.radians(rng.normal(0, dock_deg))
+        set_robot(dx + ex, dy + ey, dyaw + eyaw)
+        tag += f"looked from {lb * 1000:.0f} mm back, stepped in off by {ex * 1000:+.1f} / {ey * 1000:+.1f} mm, {math.degrees(eyaw):+.1f} deg; "
+        if seam is not None:
+            T_step = np.eye(4)
+            T_step[0, 3] = -lb
+            seam = seam.moved(T_step)
     Tb = pose(base_id)
     Tbw = np.linalg.inv(Tb)
     seam_true = SEAM_W.moved(Tbw)                             # the true seam in base_link
@@ -663,7 +689,8 @@ if ok:
           f"tool {'laser spot ' + str(round(args.laser_dist * 1000)) + ' mm past the pointer' if args.laser else str(round(args.tool * 1000)) + ' mm'}, model scale {args.model_scale}, noise {not args.no_noise}, "
           f"detect {args.detect}, picture correction {args.servo_mode if servo_on else 'off'}, laser {args.laser}, model {args.model}"
           + (f"; tool to the work least {min(s['clear_pass_mm'] for s in ok):.1f} mm in the passes" if TOOL_MODEL else "")
-          + (f"; laser spot seen by the arm camera in {n_spot_seen}/{n_spot_checks} looks during the passes" if args.laser else ""), flush=True)
+          + (f"; laser spot seen by the arm camera in {n_spot_seen}/{n_spot_checks} looks during the passes" if args.laser else "")
+          + (f"; joint2 held at {args.freeze_j2:+.3f} rad" if args.freeze_j2 is not None else ""), flush=True)
 else:
     print(f"WELD_END 0/{args.trials} passes run", flush=True)
 os._exit(0)

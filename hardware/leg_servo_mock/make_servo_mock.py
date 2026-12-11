@@ -21,7 +21,9 @@ The piece:
     its bounding box goes 0.5 mm further only with hub and boss features that sit in the ear's holes), joined to
     the case by full dia 19.5 necks (the 0.5 mm gaps filled),
   - 8 M2 pilot holes in each horn (dia 1.8, 8 mm deep from the horn face: room for longer screws),
-  - 8 M2 pilot holes in the case's z faces (dia 1.8, 6 mm deep) for the brackets that hold the case.
+  - M2 pilot holes in the case's z faces (dia 1.8) for the brackets that hold the case: 6 mm deep at x 8.3 (4);
+  - the four corner holes of the vendor case right through top to bottom (dia 1.8): x 32.75 (also the bracket's
+    mount holes) and x -7.1 (the vendor case's assembly screws), 12/10.
   - FREEZE_RAD: the joint angle it holds. The horn's hole pattern is turned by -FREEZE_RAD about the axis (the horn
     belongs to the parent link, the case to the child). 0 = the CAD pose; with 8 holes any 45 deg step also fits.
 Print solid (100 % infill or 6+ walls): the piece carries the leg's full load through the necks.
@@ -167,10 +169,18 @@ def face_z(xy, top):
 
 
 CASE_HOLES = [(8.3, 10.25), (8.3, -10.25), (32.75, 10.1), (32.75, -10.1)]
+# 12/10: the case's four corner holes go right through, top face to bottom face. The vendor case has four long
+# holes there (its own assembly screws: dia 2.16, 1.57 near the rear face, a 3.44 counterbore at the output end of
+# the axis-side pair). The far-end pair are also the bracket's mount holes; the axis-side pair (-7.1, +-9.4) were
+# left solid before. A teammate asked for the far pair through (slicer screenshot), then the user for the near pair.
+CASE_THROUGH = [(32.75, 10.1), (32.75, -10.1), (-7.1, 9.4), (-7.1, -9.4)]
 case_faces = {}
-for xy in CASE_HOLES:
+for xy in CASE_HOLES + [xy for xy in CASE_THROUGH if xy not in CASE_HOLES]:
     zt, zb = face_z(xy, True), face_z(xy, False)
     case_faces[str(xy)] = (round(zt, 2), round(zb, 2))
+    if xy in CASE_THROUGH:
+        holes.append(cyl(xy, PILOT_D / 2, zb - 1, zt + 1))
+        continue
     holes.append(cyl(xy, PILOT_D / 2, zt - CASE_SCREW_DEPTH, zt + 1))
     holes.append(cyl(xy, PILOT_D / 2, zb - 1, zb + CASE_SCREW_DEPTH))
 for h in holes:
@@ -219,6 +229,7 @@ out = {
     "horn_rear": {"dia": 19.5, "z": [round(v, 2) for v in ZB], "outer_face_z": round(ZB[1], 2)},
     "horn_holes": f"8 x dia {PILOT_D} pilot, {HORN_SCREW_DEPTH} deep, 14 mm circle, every 45 deg, turned by {-FREEZE_RAD:.3f} rad",
     "case_holes (x, y): (top face z, bottom face z)": case_faces,
+    "case_holes_through": [str(xy) for xy in CASE_THROUGH],
     "freeze_rad": FREEZE_RAD,
     "overlap_with_vendor_parts_mm3 (contact faces give small numbers)": ov or "none",
     "envelope_vs_cad_case_mm3 (case - envelope, should be ~0)": round((case - envelope).volume(), 2),

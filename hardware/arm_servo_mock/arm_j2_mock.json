@@ -1,0 +1,83 @@
+{
+ "piece": {
+  "volume_cm3": 36.88,
+  "mass_g_PLA_solid": 45.7,
+  "bbox_mm": [
+   -12.36,
+   -10.11,
+   -20.45,
+   12.36,
+   35.11,
+   19.55
+  ],
+  "triangles": 10534,
+  "status": "Error.NoError"
+ },
+ "frame": "servo frame: origin on the joint2 axis at the URDF joint origin; z = link1 +y (axis); x = link1 x; y = -link1 z (the case runs toward the base, +y)",
+ "horn_link1_+y": {
+  "dia": 20.0,
+  "outer_face_z": 19.55,
+  "neck_from_z": 10.55
+ },
+ "horn_link1_-y": {
+  "dia": 19.0,
+  "outer_face_z": -20.45,
+  "neck_to_z": -13.8
+ },
+ "horn_holes": "4 x dia 1.8 pilot per horn, 8.0 deep, 14 mm circle, 0/90/180/270 deg, turned by -0.000 rad",
+ "case_holes (x, y): (top face z, bottom face z)": {
+  "(10.25, 8.3)": [
+   15.45,
+   -16.3
+  ],
+  "(-10.25, 8.3)": [
+   15.45,
+   -16.3
+  ],
+  "(10.1, 32.75)": [
+   15.45,
+   -16.3
+  ],
+  "(-10.1, 32.75)": [
+   15.45,
+   -16.3
+  ],
+  "(9.4, -7.1)": [
+   14.05,
+   -14.8
+  ],
+  "(-9.4, -7.1)": [
+   14.05,
+   -14.8
+  ]
+ },
+ "case_holes_through": [
+  "(10.1, 32.75)",
+  "(-10.1, 32.75)",
+  "(9.4, -7.1)",
+  "(-9.4, -7.1)"
+ ],
+ "cad_case_material_in_through_columns_mm3 (dia 1.4; ~0 = the vendor case has a hole there)": {
+  "(10.1, 32.75)": 1.07,
+  "(-10.1, 32.75)": 1.07,
+  "(9.4, -7.1)": 5.35,
+  "(-9.4, -7.1)": 9.62
+ },
+ "freeze_rad": 0.0,
+ "bracket_ears_vs_piece_mm3 (should be 0)": 0.25,
+ "overlap_with_vendor_parts_mm3 (contact faces give small numbers)": {
+  "link1 #0 size [29.5, 30.7, 34.0] (convex hull: the part is not a closed mesh)": 22487.48,
+  "link1 #1 size [13.5, 48.0, 48.0]": 0.08,
+  "link1 #2 size [6.0, 6.0, 8.6]": 124.58,
+  "link1 #3 size [0.5, 0.7, 5.0]": 1.5,
+  "link1 #4 size [0.5, 0.7, 5.0]": 1.5,
+  "link1 #5 size [0.5, 0.7, 5.0]": 1.5,
+  "link1 #6 size [4.6, 6.1, 9.5]": 112.64,
+  "link1 #7 size [0.5, 0.7, 5.0]": 1.5,
+  "link1 #8 size [0.5, 0.7, 5.0]": 1.5,
+  "link1 #9 size [0.5, 0.7, 5.0]": 1.5,
+  "link1 #10 size [4.6, 6.1, 9.5]": 112.64,
+  "link2 (horns excluded) #14 size [28.0, 29.6, 43.0]": 0.25
+ },
+ "envelope_vs_cad_case_mm3 (case - envelope, should be ~0)": 0.0
+}

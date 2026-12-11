@@ -6,6 +6,7 @@
 | --- | --- | --- |
 | [laser_tool/](laser_tool/README.md) | 팔 끝 레이저 엔드이펙터. 그리퍼 서보가 레이저 포인터 버튼을 누름. 판마다 폴더 하나(v0~v18) | v18이 지금 기준. v14, v16, v17은 출력함 |
 | [leg_servo_mock/](leg_servo_mock/README.md) | 다리 서보 HX-35H 자리에 대신 끼우는 돌지 않는 목업. 출력·조립 안내는 [hx35h_mock_README.md](leg_servo_mock/hx35h_mock_README.md) | 아직 출력 전 |
+| [arm_servo_mock/](arm_servo_mock/README.md) | 팔 2번 관절(베이스 회전 바로 위, ID 20) HX-35H 자리에 끼우는 돌지 않는 목업. 0 rad(팔 똑바로 위)로 굳힘. 혼이 다리와 달라(Ø20·Ø19, 구멍 4개) 다리 목업과 따로 만듦 | 아직 출력 전 |
 
 ## 만들기
 

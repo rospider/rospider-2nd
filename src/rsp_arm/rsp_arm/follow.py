@@ -93,6 +93,15 @@ def seed(arm: Arm, pos, pitch: float) -> np.ndarray:
             err = np.abs(arm.pose(q) - np.array([*pos, pitch])).max()
             if err < best_err:
                 best, best_err = q, err
+    if arm.fixed:      # a joint held (Arm.freeze): the closed form above assumed it free; try a grid of starts,
+        tries = []     # and of the solutions keep the one whose pitch is nearest the one asked
+        for q3 in np.linspace(-2.0, 2.0, 9):
+            for q4 in np.linspace(-2.0, 2.0, 9):
+                q, ok = arm.ik(pos, pitch, [yaw, -0.5, q3, q4, 0.0])
+                if ok:
+                    tries.append((abs(arm.pose(q)[3] - pitch), q))
+        if tries:
+            return min(tries, key=lambda t: t[0])[1]
     return best
 
 

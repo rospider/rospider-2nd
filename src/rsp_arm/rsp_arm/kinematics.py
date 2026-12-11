@@ -77,6 +77,19 @@ class Arm:
             self.steps.append((np.eye(3), off, None))
         self.n = len(names)                        # 5 for the tip; 4 for a frame on link4 (the camera)
         self.lower, self.upper = np.array(self.lower), np.array(self.upper)
+        self.fixed: dict[int, float] = {}          # joint index -> angle held (freeze())
+        self.pitch_tol = math.radians(15.0)        # with a joint held: how far the pitch may miss in ik()
+
+    def freeze(self, k: int, angle: float, pitch_tol_deg: float = 15.0) -> "Arm":
+        """Hold joint k (0 = joint1) at `angle` [rad]: a broken servo replaced by a rigid mock-up
+        (hardware/arm_servo_mock, 12/10: joint2). ik() then solves the tip POSITION with the other
+        three of joint1..joint4; the tool pitch follows from it and only has to land within
+        `pitch_tol_deg` of the one asked. The limits of k become [angle, angle], so searches over
+        the joint range (weld.view_pose) keep it too. Returns self."""
+        self.fixed[k] = float(angle)
+        self.lower[k] = self.upper[k] = float(angle)
+        self.pitch_tol = math.radians(pitch_tol_deg)
+        return self
 
     def clamp_to_servos(self, servo_file) -> "Arm":
         """Narrow the joint limits to the servos' stored angle limits (servos_arm.yaml `limits`
@@ -117,6 +130,8 @@ class Arm:
         q = np.array(q0, dtype=float)
         q[4] = roll
         want = np.array([pos[0], pos[1], pos[2], pitch])
+        if self.fixed:
+            return self._ik_held(q, want, iters, tol)
         for _ in range(iters):
             err = want - self.pose(q)
             if np.abs(err).max() < tol:
@@ -139,3 +154,33 @@ class Arm:
         err = np.abs(want - self.pose(q))
         at_limit = bool(np.any(q[:4] <= self.lower[:4] + 1e-9) or np.any(q[:4] >= self.upper[:4] - 1e-9))
         return q, bool(err.max() < 10 * tol and not at_limit)
+
+    def _ik_held(self, q, want, iters: int, tol: float):
+        """ik() with joints held (freeze()): the free ones of joint1..joint4 solve the position only."""
+        free = [k for k in range(4) if k not in self.fixed]
+        for k, a in self.fixed.items():
+            q[k] = a
+        lo, hi = self.lower[free], self.upper[free]
+        for _ in range(iters):
+            err = want[:3] - self.fk(q)[0]
+            if np.abs(err).max() < tol:
+                break
+            p0 = self.fk(q)[0]
+            J = np.zeros((3, len(free)))
+            for c, k in enumerate(free):
+                d = q.copy()
+                d[k] += 1e-6
+                J[:, c] = (self.fk(d)[0] - p0) / 1e-6
+            step = J.T @ np.linalg.solve(J @ J.T + 1e-6 * np.eye(3), err)
+            m = np.abs(step).max()
+            if m > 0.3:
+                step *= 0.3 / m
+            new = np.clip(q[free] + step, lo, hi)
+            stalled = np.abs(new - q[free]).max() < 1e-7
+            q[free] = new
+            if stalled:
+                break
+        pose = self.pose(q)
+        at_limit = bool(np.any(q[free] <= lo + 1e-9) or np.any(q[free] >= hi - 1e-9))
+        ok = np.abs(want[:3] - pose[:3]).max() < 10 * tol and abs(want[3] - pose[3]) <= self.pitch_tol and not at_limit
+        return q, bool(ok)

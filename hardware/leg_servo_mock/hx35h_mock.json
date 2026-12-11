@@ -1,7 +1,7 @@
 {
  "piece": {
-  "volume_cm3": 36.08,
-  "mass_g_PLA_solid": 44.7,
+  "volume_cm3": 35.83,
+  "mass_g_PLA_solid": 44.4,
   "bbox_mm": [
    -10.12,
    -12.38,
@@ -45,8 +45,22 @@
   "(32.75, -10.1)": [
    16.35,
    -15.4
+  ],
+  "(-7.1, 9.4)": [
+   14.95,
+   -13.9
+  ],
+  "(-7.1, -9.4)": [
+   14.95,
+   -13.9
   ]
  },
+ "case_holes_through": [
+  "(32.75, 10.1)",
+  "(32.75, -10.1)",
+  "(-7.1, 9.4)",
+  "(-7.1, -9.4)"
+ ],
  "freeze_rad": 0.0,
  "overlap_with_vendor_parts_mm3 (contact faces give small numbers)": {
   "femur link parts #0 size [9.6, 27.7, 35.4]": 0.44,
