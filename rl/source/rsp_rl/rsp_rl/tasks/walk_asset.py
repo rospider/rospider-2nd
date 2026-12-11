@@ -13,6 +13,7 @@ Values and where they come from (stance test: rl/scripts/stance_test.py, 2026-11
   effort       2.45 N.m (HX-35H continuous), velocity 5.82 rad/s.
   spawn        root (base_link) at 0.085 m: feet 8 mm above the ground.
 """
+import os
 from pathlib import Path
 
 import isaaclab.sim as sim_utils
@@ -22,7 +23,9 @@ from isaaclab.assets.articulation import ArticulationCfg
 
 REPO = Path(__file__).resolve().parents[5]
 HW = yaml.safe_load((REPO / "src/rsp_description/config/hardware.yaml").read_text())
-USD_PATH = str(REPO / "data/usd/rospider_walk.usd")
+# RSP_WALK_USD picks another walking model under data/usd (12/11: rospider_walk2.usd = laser tool v18, arm in
+# hardware.yaml arm_walk2_pulses). Default: rospider_walk.usd, the model r1 and r1n were trained on.
+USD_PATH = str(REPO / "data/usd" / os.environ.get("RSP_WALK_USD", "rospider_walk.usd"))
 
 STANCE = {k: float(v) for k, v in HW["stance"].items()}
 BASE_ABOVE_FEET = 0.068   # base_link origin above the mean foot centre in the stance [m]

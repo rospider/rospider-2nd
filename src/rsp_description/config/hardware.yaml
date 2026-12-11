@@ -65,6 +65,26 @@ body_box: [0.2228, 0.1342, 0.0928]
 # arm servos all have positive direction (servo_controller.yaml min < max).
 arm_walk_pulses: {joint1: 500, joint2: 810, joint3: 180, joint4: 150, joint5: 500, r_joint: 500}
 
+# Walking pose 2 (2026-12-11, chosen with the user by looking at the arm camera on the robot): joint2 is
+# upright (its servo is out: broken, to be replaced by the mock), the arm stands up and the wrist bends the
+# camera forward ("wrist giyeok"), about 17 deg below level (joint3 leans 40 pulses forward, joint4 at 95 is
+# 15 pulses above its stored limit 80). joint1 496: at 500 the servo stops at 495-496 and keeps pushing (heats).
+# r_joint here is the MODEL's jaw (rospider_laser_v18.urdf: 0 = OFF = design pulse 500); the real gripper's
+# off is laser_pulses.off_pulse (60) because the new jaw sits on the horn differently.
+# Used by scripts/build_walk2.py -> urdf/rospider_walk2.urdf (laser tool v18 instead of the gripper).
+# Photos and readings: data/outputs/arm_walk_pose/ (not in git).
+arm_walk2_pulses: {joint1: 496, joint2: 500, joint3: 460, joint4: 95, joint5: 500, r_joint: 500}
+
+# Laser end effector (gripper servo ID 24 presses the pointer button; the light is on only while it
+# is held down). Measured on the robot 2026-12-11 (docs/jetson/SERVO_MAP.md): lower pulse = closes.
+# The servo's stored angle limits were changed from 380-800 to 0-270 for the new gripper, so
+# arm_walk_pulses r_joint 500 above (the old gripper) now lands on 270.
+#   on_pulse  command that holds the button down: the jaw stops at 33, 2 pulses of push -> lit
+#   off_pulse command clear of the button (the jaw first touches at 36)
+#   lit_max   measured position at or below which the button is down: ON
+#   dark_min  measured position at or above which the jaw is off the button: OFF (between: unsure)
+laser_pulses: {id: 24, on_pulse: 25, off_pulse: 60, lit_max: 34, dark_min: 50}
+
 # Standing pose, official 70 mm stance (donghee robot.py OFFICIAL_STANCE: joint angles
 # read from the official stack's /joint_states, 2026-10-24). The official firmware pose
 # is build_in_pose.py DEFAULT_POSE (INITIAL_HEIGHT 70 mm).
