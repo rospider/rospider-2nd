@@ -58,3 +58,18 @@ ssh ubuntu@192.168.55.1         # USB-C
 ```
 
 **아직 확인하지 않은 것:** 재부팅 뒤 스스로 붙는지(부팅 서비스)와 걸리는 시간.
+
+## 재부팅하면 학교 와이파이 설정이 지워짐 (2026-12-11)
+
+- **증상:** 12/06 뒤로 Tailscale에서 젯슨이 오프라인이었습니다. 12/11 부팅 기록에는 `rsp-hansung did not come up`이 5초 간격으로 3번 찍히고 핫스팟으로 돌아갔습니다.
+- **원인:** 공식 `~/wifi_manager/wifi.py`의 `disconnect()`가 부팅 때 `rm /etc/NetworkManager/system-connections/*`를 실행합니다. 우리 연결 프로필(비밀번호가 든 키파일)도 이때 함께 지워집니다. 12/06에는 설치 직후 재부팅 없이 확인해서 드러나지 않았습니다(위 "아직 확인하지 않은 것").
+- **고친 것 (`tools/jetson/wifi_client.sh`, 공식 파일은 그대로):**
+  - `install`이 프로필 사본을 `/etc/rsp-wifi-client.d/`(root만, 700/600)에 함께 둡니다.
+  - 부팅 때 `run`은 공식 핫스팟이 켜진 뒤, 프로필이 없으면 사본에서 되살리고(`nmcli con reload`) 접속합니다.
+  - `uninstall`은 사본도 지웁니다.
+- 지워진 비밀번호는 저장소에도 PC에도 없으므로 `tools/jetson/wifi_setup.sh <학번>`을 한 번 다시 실행해 입력해야 합니다.
+- **시계:** 젯슨 시계가 12/06에 머물러 있었고, RTC는 1970년이었습니다(백업 전지가 없는 것으로 보임). 네트워크가 없으면 NTP로 맞출 수 없어서 12/11에 PC 시간으로 맞췄습니다(`date -s`, `hwclock -w`). 전원을 완전히 끄면 다시 틀어질 수 있고, 와이파이에 붙으면 NTP가 맞춥니다.
+- **다시 설치 (12/11):** 사용자가 `wifi_setup.sh`로 비밀번호를 다시 넣었습니다. `rsp-hansung`에 10.30.13.147/22로 붙었고, 사본은 `/etc/rsp-wifi-client.d/`에 있습니다. HTTPS가 되고, NTP도 동기화됐습니다(`0.pool.ntp.org`, 37 ms).
+- **Tailscale:** 접속 뒤에도 "logged out"으로 멈춰 있었습니다. 부팅 때 네트워크가 없어 첫 접속(IPv6)이 실패한 채로 남아 있었기 때문입니다. `sudo systemctl restart tailscaled`를 하자 `rospider` 100.109.14.82로 돌아왔고, PC에서 Tailscale과 학교 망 SSH가 모두 됩니다. 다음 부팅에도 같은 일이 생길 수 있어서, 사용자 요청(12/11)으로 `run`에 한 단계를 넣었습니다. 와이파이에 붙은 뒤 `tailscale status`가 실패하면 `tailscaled`를 다시 시작합니다. 젯슨의 `/usr/local/sbin/rsp-wifi-client`도 이 판으로 바꿨습니다(저장소본과 같음).
+- 상태 경고 `connmark` 모듈 없음(iptables)은 젯슨 커널 쪽 문제로, 접속에는 영향이 없습니다.
+- **재부팅 확인 (12/11 14:30):** 부팅 약 45초 뒤 `restored rsp-hansung from /etc/rsp-wifi-client.d`가 찍혔고, 8초 뒤 10.30.13.147로 붙었습니다. 재부팅 약 3분 뒤 PC에서 Tailscale SSH가 됐습니다. 이번에는 Tailscale이 스스로 붙어서 재시작 단계는 돌지 않았습니다. 시계는 RTC에 넣은 값이 남아 있었고 NTP로도 맞춰졌습니다. 보드 드라이버는 뜨지 않았습니다(로봇은 움직이지 않음).

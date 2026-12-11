@@ -70,7 +70,8 @@ rospider/
 │   └── source/rsp_rl/     pip로 설치하는 패키지
 ├── hardware/              3D 출력 부품 (출력 공차 규칙은 hardware/README.md)
 │   ├── laser_tool/        팔 끝 레이저 엔드이펙터, 판별 폴더 v1~v18
-│   └── leg_servo_mock/    다리 서보 HX-35H 자리에 끼우는 돌지 않는 목업
+│   ├── leg_servo_mock/    다리 서보 HX-35H 자리에 끼우는 돌지 않는 목업
+│   └── arm_servo_mock/    팔 2번 관절 HX-35H 자리에 끼우는 돌지 않는 목업 (0 rad)
 ├── tools/
 │   ├── fetch_deps.py      deps.repos대로 외부 저장소 받기
 │   ├── *.py               시뮬 결과 분석·그림 (계단, 내비, SLAM, 오도메트리, 견고성)
