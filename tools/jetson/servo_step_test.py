@@ -19,6 +19,9 @@
     step <id> <펄스> <이동시간 ms> [반복]    갔다가 돌아오기를 반복하며 두 방향 모두 기록한다.
                                             이동시간 0은 서보 최고 속도. 펄스는 음수도 된다.
     deadband <id>                           1, 2, 3, 4, 6, 8펄스 명령에 실제로 움직이는지 본다.
+    goto <id> <목표 펄스> [한 걸음 ms]       목표까지 한 걸음 최대 60펄스(팔) / 120펄스(다리)씩, 걸음마다 그 시간
+                                            (기본 2000 ms)에 걸쳐 가고 그 자리에서 힘을 건 채 둔다(12/11). 걸음마다
+                                            온도와 위치를 확인하고, 걸음 목표에서 30펄스 넘게 벗어나면 멈춘다.
     hold <id>                               목표를 지금 읽은 위치로 맞춘다(움직임 없음). 목표와 실제가 몇 펄스
                                             어긋난 채 서보가 계속 힘을 써서 뜨거워질 때 쓴다.
 
@@ -286,8 +289,36 @@ def run(servo, start, moves):
                               'battery_mV': servo.battery()}}), flush=True)
 
 
+def goto(servo, start, target, step_ms):
+    """목표까지 걸음으로 나눠 천천히 가서 힘을 건 채 둔다."""
+    position = start
+    try:
+        while position != target:
+            temperature = servo.read(READ_TEMPERATURE, 0.4)
+            if temperature is None or temperature > MAX_TEMPERATURE_C:
+                raise RuntimeError(f'온도 {temperature} °C')
+            servo.limit_to(position)
+            nxt = max(servo.low, min(servo.high, target))
+            if nxt == position:
+                raise RuntimeError(f'더 갈 수 없음: {position} (허용 {servo.safe_min}~{servo.safe_max})')
+            servo.move(nxt, step_ms)
+            time.sleep(step_ms / 1000.0 + 0.4)
+            now = servo.read(READ_POSITION, 0.4)
+            print(json.dumps({'step_target': nxt, 'position': now, 'temperature': temperature}), flush=True)
+            if now is None or abs(now - nxt) > ABORT_MARGIN_TICKS:
+                raise RuntimeError(f'걸음 목표 {nxt}에서 벗어남: {now}')
+            position = nxt
+    except (RuntimeError, KeyboardInterrupt, BrokenPipeError) as exc:
+        servo.stop()
+        sys.stderr.write(f'정지: {exc!r}\n')
+        os._exit(1)
+    print(json.dumps({'end': {'position': servo.read(READ_POSITION, 0.4),
+                              'temperature': servo.read(READ_TEMPERATURE, 0.4),
+                              'battery_mV': servo.battery()}}), flush=True)
+
+
 def main():
-    if len(sys.argv) < 3 or sys.argv[1] not in ('check', 'step', 'deadband', 'hold'):
+    if len(sys.argv) < 3 or sys.argv[1] not in ('check', 'step', 'deadband', 'hold', 'goto'):
         sys.exit(__doc__)
     mode, servo_id = sys.argv[1], int(sys.argv[2])
     if mode == 'step':
@@ -302,6 +333,14 @@ def main():
         if not 1 <= repeats <= MAX_REPEATS:
             sys.exit(f'중단: 반복은 1~{MAX_REPEATS}')
 
+    if mode == 'goto':
+        if len(sys.argv) < 4:
+            sys.exit('사용법: goto <id> <목표 펄스> [한 걸음 ms]')
+        goal = int(sys.argv[3])
+        step_ms = int(sys.argv[4]) if len(sys.argv) > 4 else MAX_DURATION_MS
+        if not 200 <= step_ms <= MAX_DURATION_MS:
+            sys.exit(f'중단: 한 걸음 시간은 200~{MAX_DURATION_MS} ms')
+
     servo, state = startup(servo_id, allow_motion=mode != 'check')
     start = state['position']
     servo.limit_to(start)
@@ -314,6 +353,13 @@ def main():
         time.sleep(0.5)
         print(json.dumps({'end': {'position': servo.read(READ_POSITION, 0.4),
                                   'temperature': servo.read(READ_TEMPERATURE, 0.4)}}), flush=True)
+    elif mode == 'goto':
+        if not servo.safe_min <= goal <= servo.safe_max:
+            sys.exit(f'중단: 목표 {goal}이 허용 범위 {servo.safe_min}~{servo.safe_max} 밖')
+        if not servo.safe_min <= start <= servo.safe_max:
+            sys.exit(f'중단: 시작 위치 {start}가 허용 범위 {servo.safe_min}~{servo.safe_max} 밖')
+        check_limits(servo, state, [])
+        goto(servo, start, goal, step_ms)
     elif mode == 'step':
         check_limits(servo, state, [start + ticks])
         moves = []

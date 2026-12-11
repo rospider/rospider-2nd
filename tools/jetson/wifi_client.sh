@@ -9,13 +9,17 @@
 #   sudo bash wifi_client.sh uninstall                                 back to the vendor hotspot only
 #
 # Adds, changes nothing of the vendor: a NetworkManager connection "rsp-<ssid>" (password inside, root
-# only, mode 600), /usr/local/sbin/rsp-wifi-client (this file) and rsp-wifi-client.service. The vendor's
+# only, mode 600), its copy in /etc/rsp-wifi-client.d/, /usr/local/sbin/rsp-wifi-client (this file) and
+# rsp-wifi-client.service. The copy is needed because the vendor wifi.py deletes EVERY file in
+# /etc/NetworkManager/system-connections/ at boot (found 12/11: the 12/06 profile was gone after the first
+# reboot); `run` puts it back before it joins. The vendor's
 # wifi.service still makes and starts its hotspot at boot; this service waits for it to finish, then
 # switches wlan0 to the Wi-Fi (3 tries), and brings the hotspot back if the Wi-Fi is not there.
 set -uo pipefail
 NAME_FILE=/etc/rsp-wifi-client.conf
 UNIT=/etc/systemd/system/rsp-wifi-client.service
 BIN=/usr/local/sbin/rsp-wifi-client
+KEEP=/etc/rsp-wifi-client.d          # root only: the profile's copy, out of the vendor's reach
 log() { echo "[rsp-wifi] $*"; logger -t rsp-wifi "$*" 2>/dev/null || true; }
 
 ap_profile() {   # the vendor hotspot connection (mode ap on wlan0)
@@ -64,6 +68,8 @@ method=auto
 EOF
   unset PW esc
   chmod 600 "$F"; chown root:root "$F"
+  install -d -m 700 -o root -g root "$KEEP"
+  install -m 600 -o root -g root "$F" "$KEEP/$CON.nmconnection"
   nmcli con reload
   echo "$CON" > "$NAME_FILE"; chmod 644 "$NAME_FILE"      # the name only: readable for status
   install -m 755 "$0" "$BIN"
@@ -98,9 +104,22 @@ run)
     sleep 1
   done
   sleep 2
+  # the vendor wifi.py has just deleted every profile file: put ours back from the copy
+  F="/etc/NetworkManager/system-connections/$CON.nmconnection"
+  if [ ! -f "$F" ] && [ -f "$KEEP/$CON.nmconnection" ]; then
+    install -m 600 -o root -g root "$KEEP/$CON.nmconnection" "$F"
+    nmcli con reload
+    log "restored $CON from $KEEP"
+  fi
+  [ -f "$F" ] || log "no profile $F and no copy in $KEEP: run install again"
   for k in 1 2 3; do
     if timeout 60 nmcli --wait 45 con up "$CON" >/dev/null 2>&1; then
       log "connected: $CON, $(ip -4 -br addr show wlan0 | awk '{print $3}')"
+      # tailscaled started before there was a network and may stay stuck "logged out" (12/11: its first try
+      # went to an IPv6 address with no route); a restart once the Wi-Fi is up brings it back
+      if command -v tailscale >/dev/null && ! tailscale status >/dev/null 2>&1; then
+        sleep 5; systemctl restart tailscaled && log "restarted tailscaled"
+      fi
       exit 0
     fi
     log "try $k: $CON did not come up"
@@ -114,7 +133,7 @@ run)
   ;;
 status)
   CON="$(cat "$NAME_FILE" 2>/dev/null)"
-  echo "connection: ${CON:-none}; service: $(systemctl is-enabled rsp-wifi-client.service 2>/dev/null)"
+  echo "connection: ${CON:-none}; service: $(systemctl is-enabled rsp-wifi-client.service 2>/dev/null); copy: $([ -d "$KEEP" ] && echo "$KEEP" || echo none)"
   nmcli -t -f NAME,DEVICE con show --active
   ip -4 -br addr show wlan0
   journalctl -t rsp-wifi -n 10 --no-pager 2>/dev/null
@@ -124,6 +143,7 @@ uninstall)
   CON="$(cat "$NAME_FILE" 2>/dev/null)"
   systemctl disable --now rsp-wifi-client.service 2>/dev/null
   rm -f "$UNIT" "$BIN" "$NAME_FILE"
+  rm -rf "$KEEP"
   systemctl daemon-reload
   [ -n "$CON" ] && nmcli con delete "$CON"
   AP="$(ap_profile)"; [ -n "$AP" ] && nmcli con up "$AP"
