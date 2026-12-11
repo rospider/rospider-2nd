@@ -4,8 +4,12 @@
 User (12/05): assemble the newly printed v14 (110 g) on the URDF first, then check in the simulation that it
 does not block the camera and that the seam can be followed with it.
 
-  python3 src/rsp_description/scripts/add_laser_tool.py        (ROS container: numpy)
-  -> urdf/rospider_laser_v14.urdf, meshes/laser_v14/*.stl
+  python3 src/rsp_description/scripts/add_laser_tool.py [v14|v18]   (ROS container: numpy; default v14)
+  -> urdf/rospider_laser_<ver>.urdf, meshes/laser_<ver>/*.stl
+
+12/10: v18 (the current print: wider M2 holes, thicker wrist walls, side rib) is built the same way. Its servo,
+shaft, jaw, press face and pointer are v14's (checked below against <ver>_parts.json); only the printed shapes
+differ. The mass stays the 110 g weighed on v14 (v18's solid-PLA estimate is 0.9 g more).
 
 From rospider.urdf (every joint free; the model sim_weld.py uses):
   - the gripper's fingers come off (r_link, l_link, l_in/out_link, r_in/out_link and their joints);
@@ -24,17 +28,19 @@ scaled to that; the servo is its case box, the pointer a cylinder, the screws a 
 make_laser_v14.py. The old gripper (gripper_link with its servo + fingers) was 70 g in rospider.urdf.
 """
 import copy
+import json
 import math
 import pathlib
 import shutil
 import struct
+import sys
 import xml.etree.ElementTree as ET
 
 import numpy as np
 
 PKG = pathlib.Path(__file__).resolve().parents[1]
 REPO = PKG.parents[1]
-VER = 'v14'
+VER = sys.argv[1] if len(sys.argv) > 1 else 'v14'
 SRC = REPO / 'hardware/laser_tool' / VER
 MESH_DIR = PKG / 'meshes' / f'laser_{VER}'
 URI = f'package://rsp_description/meshes/laser_{VER}/'      # this repo's package (src/rsp_description)
@@ -117,7 +123,17 @@ def mesh(name):
     return lambda g: ET.SubElement(g, 'mesh', filename=URI + f'{VER}_{name}.stl', scale='0.001 0.001 0.001')
 
 
+def check_same_mechanism():
+    """the constants above are v14's: stop if this version's servo or shaft moved"""
+    d = json.loads((SRC / f'{VER}_parts.json').read_text())
+    srv = d['1_servo_real_mm']
+    got = (tuple(srv['case_x']), tuple(srv['case_y']), tuple(srv['case_z']))
+    if tuple(d['shaft_mm']) != SHAFT_MM or got != SERVO_BOX_MM:
+        raise SystemExit(f'{VER}: servo box {got} / shaft {d["shaft_mm"]} differ from v14; update the constants first')
+
+
 def main():
+    check_same_mechanism()
     root = ET.parse(PKG / 'urdf/rospider.urdf').getroot()
     links = {l.get('name'): l for l in root.findall('link')}
     joints = {j.get('name'): j for j in root.findall('joint')}

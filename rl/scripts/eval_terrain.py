@@ -15,6 +15,11 @@
                      pass = 0.25 m past the last riser of the flight (up: onto the landing)
 A pass also needs: the body never touched the terrain, and the episode did not end early.
 Command: forward --speed with a heading hold to +x (the IMU heading hold of the real robot).
+--no_heading_hold: yaw-rate command 0 instead, as when the robot is driven by hand (dashboard keys,
+gamepad: cmd_vel goes to the runner with no heading loop), so heading drift is not corrected.
+Per row a DRIFT line gives the signed drift at the end of each robot's run (the step before it ended or
+reached the distance): sideways offset from its start [mm, + = left], heading [deg, + = turned left],
+their mean and standard deviation, and the share of robots that ended left of their start.
 
 For set, up and down the row value is exact. For the other kinds Isaac Lab draws the difficulty of a tile
 inside its row band, so row i of n covers lo + (i .. i+1)/n x (hi - lo); the printed value is
@@ -50,6 +55,7 @@ parser.add_argument("--task", default="Rsp-Mixed-v4-Play")
 parser.add_argument("--seed", type=int, default=7)
 parser.add_argument("--yaw0", type=float, default=0.0, help="start heading drawn from +-yaw0 [rad]")
 parser.add_argument("--y0", type=float, default=0.06, help="start sideways offset drawn from +-y0 [m]")
+parser.add_argument("--no_heading_hold", action="store_true", help="yaw-rate command 0 (driven by hand)")
 AppLauncher.add_app_launcher_args(parser)
 args, _ = parser.parse_known_args()
 args.headless = True
@@ -144,8 +150,12 @@ c.ranges.lin_vel_x = (args.speed, args.speed)
 c.ranges.lin_vel_y = (0.0, 0.0)
 c.rel_standing_envs = 0.0
 c.resampling_time_range = (1e4, 1e4)
-c.heading_command, c.rel_heading_envs, c.heading_control_stiffness = True, 1.0, 1.0
-c.ranges.heading, c.ranges.ang_vel_z = (0.0, 0.0), (-0.5, 0.5)
+if args.no_heading_hold:
+    c.heading_command, c.rel_heading_envs = False, 0.0
+    c.ranges.heading, c.ranges.ang_vel_z = None, (0.0, 0.0)
+else:
+    c.heading_command, c.rel_heading_envs, c.heading_control_stiffness = True, 1.0, 1.0
+    c.ranges.heading, c.ranges.ang_vel_z = (0.0, 0.0), (-0.5, 0.5)
 c.pursuit_fraction = 0.0
 if hasattr(c, "free_vy"):
     c.free_vy = 0.0
@@ -190,10 +200,13 @@ if FLIGHT:                                   # each column is one flight with it
     row = row // args.variants
 origin = env_u.scene.env_origins.clone()
 x0 = robot.data.body_pos_w[:, base, 0].clone()
+y0 = robot.data.body_pos_w[:, base, 1].clone()
+yaw_start = robot.data.heading_w.clone()
 z = lambda dtype=torch.float: torch.zeros(N, dtype=dtype, device="cuda:0")  # noqa: E731
 fwd, tilt_max, lat_max, t_live, tau_sat, tau_sq = z(), z(), z(), z(), z(), z()
 roll_sq, pitch_sq, rate_sq = z(), z(), z()
 pitch_end, roll_end, x_end = z(), z(), z()     # the step before a robot ended (after a termination the state is already reset)
+dy_end, dyaw_end = z(), z()                    # signed sideways offset from the start [m, + left], heading change [rad, + left]
 feet = [robot.body_names.index(n) for n in robot.body_names if n.startswith("end_")]
 front = [i for i in feet if robot.body_names[i] in ("end_LF", "end_RF")]
 z_feet0 = robot.data.body_pos_w[:, feet, 2].min(dim=1).values.clone()   # the floor under the start
@@ -247,6 +260,9 @@ with torch.inference_mode():
         pitch_end = torch.where(keep, torch.atan2(g[:, 0], -g[:, 2]), pitch_end)
         roll_end = torch.where(keep, torch.atan2(g[:, 1], -g[:, 2]), roll_end)
         x_end = torch.where(keep, pos[:, 0] - x0, x_end)
+        dy_end = torch.where(keep, pos[:, 1] - y0, dy_end)
+        dyaw = robot.data.heading_w - yaw_start
+        dyaw_end = torch.where(keep, torch.atan2(torch.sin(dyaw), torch.cos(dyaw)), dyaw_end)
         ended |= term | trunc | (fwd >= NEED)
 
 if FLIGHT:                                   # per flight: which ones fail, and how (terminated or out of time)
@@ -278,6 +294,11 @@ for i in range(args.rows):
           f"front_foot_max_m={f(foot_max):.3f} body_max_m={f(body_max):.3f} body_touch_share={f(hit_t / tl):.3f} "
           f"rate_rms_dps={math.degrees(math.sqrt(f(rate_sq / tl))):.1f} n={int(m.sum())} secs={SECS:.0f}"
           + LEGS.line(m, t_live, env_u.step_dt))
+    dy_m, dw_m = dy_end[m].float(), dyaw_end[m].float()
+    print(f"DRIFT kind={K} value={val:.4f} heading_hold={int(not args.no_heading_hold)} "
+          f"dy_mean_mm={dy_m.mean().item() * 1000:+.0f} dy_std_mm={dy_m.std().item() * 1000:.0f} "
+          f"yaw_mean_deg={math.degrees(dw_m.mean().item()):+.1f} yaw_std_deg={math.degrees(dw_m.std().item()):.1f} "
+          f"left_share={(dy_m > 0).float().mean().item():.2f} x_end_m={f(x_end):.2f} n={int(m.sum())}")
     if BELLY:
         print(f"CLEAR kind={K} value={val:.4f} clear_mean_m={f(clr_sum / tl):.3f} clear_min_m={f(clr_min):.3f} "
               f"share_lt1cm={f(clr_lt[0] / tl):.3f} share_lt2cm={f(clr_lt[1] / tl):.3f} share_lt3cm={f(clr_lt[2] / tl):.3f} "
