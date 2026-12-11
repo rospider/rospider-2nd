@@ -1,0 +1,174 @@
+<!doctype html>
+<!-- ROSpider demo view, glass sidebar layout (design_alt/sidebar). Decisions and reasons: README.md next to this file.
+     Markup only; look in assets/app.css, behaviour in assets/app.js (+ assets/ui.js). Everything is served by the robot
+     itself (no internet on the Jetson): font, icons and scripts are files in assets/. Same endpoints as web/demo.html. -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>ROSpider 시연</title>
+<link rel="preload" href="assets/fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/app.css">
+<script type="module" src="assets/app.js"></script>
+</head>
+<body>
+<!-- the main picture, blurred, behind everything: the glass panels take their colour from it -->
+<img id="fill" alt="" aria-hidden="true">
+<div id="veil"></div>
+
+<main id="stage">
+  <img id="pic" alt="메인 화면">
+  <canvas id="bigscan" hidden></canvas>
+  <div class="empty" id="nocam" hidden><svg class="i"><use href="assets/icons.svg#camera-off"/></svg><b>팔 카메라 영상 없음</b><span>카메라 드라이버가 꺼져 있거나 아직 첫 프레임이 오지 않았습니다</span></div>
+
+  <svg id="att" viewBox="-180 -30 360 60" aria-hidden="true"><g id="att-g">
+    <line x1="-170" y1="0" x2="-64" y2="0"/><line x1="64" y1="0" x2="170" y2="0"/><line x1="-170" y1="0" x2="-170" y2="8"/><line x1="170" y1="0" x2="170" y2="8"/>
+    <text id="att-t" x="150" y="-10"></text></g></svg>
+  <div class="ret" id="ret" aria-hidden="true"></div>
+  <div class="glass tag" id="dist" hidden></div>
+
+  <header class="hud-top">
+    <div class="glass status" id="status">
+      <div class="brand"><span class="logo"><svg class="i"><use href="assets/icons.svg#hexapod"/></svg></span>ROSpider</div>
+      <div class="seg" id="c-link" title="페이지와 로봇 사이 왕복 시간"><span class="k">연결</span><span class="v"><i class="dot" id="link-dot"></i><b id="link">—</b><em>ms</em></span></div>
+      <div class="seg" id="c-batt"><span class="k">배터리</span><span class="v"><span class="bat" id="bat"><i id="bat-i"></i></span><b id="batt">—</b><em id="batt-s"></em></span></div>
+      <div class="seg" id="c-pose"><span class="k">자세</span><span class="v"><b id="pose">—</b><em id="pose-s"></em></span></div>
+    </div>
+    <div class="glass mainchip" id="mainchip" hidden>
+      <span class="k">메인 화면</span><b id="main-name"></b>
+      <button class="btn sm" id="main-back"><svg class="i"><use href="assets/icons.svg#undo-2"/></svg>팔 카메라로</button>
+    </div>
+    <div class="tools">
+      <button class="glass tool" id="t-shot" title="지금 화면 저장 (P)"><svg class="i"><use href="assets/icons.svg#image-down"/></svg></button>
+      <button class="glass tool" id="t-full" title="전체 화면 (F)"><svg class="i"><use href="assets/icons.svg#fullscreen"/></svg></button>
+      <button class="glass tool" id="t-help" title="단축키 (?)"><svg class="i"><use href="assets/icons.svg#keyboard"/></svg></button>
+    </div>
+  </header>
+
+  <div class="banner lost" id="lost" hidden role="alert"><svg class="i"><use href="assets/icons.svg#wifi-off"/></svg>
+    <div><b>로봇과 연결이 끊겼습니다 <span id="lost-s"></span></b><span>로봇은 0.5초 뒤 스스로 멈춥니다. Wi-Fi·Tailscale을 확인하세요.</span></div></div>
+  <div class="banner stop" id="stopped" hidden role="alert"><svg class="i"><use href="assets/icons.svg#octagon-x"/></svg>
+    <div><b>비상 정지 중 · 토크 해제</b><span>STOP을 다시 눌러 해제한 뒤, 로봇을 받치고 기본자세</span></div></div>
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+
+  <section class="glass dock" aria-label="조종">
+    <div class="dock-h">
+      <div id="hint">—</div>
+      <div class="vel" id="vel"></div>
+      <div class="speed" id="speed" role="radiogroup" aria-label="속도">
+        <span class="thumb"></span>
+        <button data-s="1" role="radio">1</button><button data-s="2" role="radio">2</button><button data-s="3" role="radio">3</button>
+      </div>
+    </div>
+    <div class="dock-b">
+      <div class="modes">
+        <button class="act" data-do="stand"><i class="b"><svg class="i"><use href="assets/icons.svg#hexapod"/></svg></i><span class="t"><span class="l">기본자세</span><small></small></span></button>
+        <button class="act" data-do="walk_flat"><i class="b"><svg class="i"><use href="assets/icons.svg#footprints"/></svg></i><span class="t"><span class="l">평지 보행</span><small></small></span></button>
+        <button class="act" data-do="walk_stairs"><i class="b"><svg class="i"><use href="assets/icons.svg#stairs-arrow-up-right"/></svg></i><span class="t"><span class="l">계단 보행</span><small></small></span></button>
+        <button class="act torque" data-do="torque_off"><i class="b"><svg class="i"><use href="assets/icons.svg#power"/></svg></i><span class="t"><span class="l">토크 해제</span><small></small></span></button>
+      </div>
+      <div class="drive">
+        <div class="keys" id="keys">
+          <button class="kc" data-k="q" tabindex="-1">Q</button><button class="kc" data-k="w" tabindex="-1">W</button><button class="kc" data-k="e" tabindex="-1">E</button>
+          <button class="kc" data-k="a" tabindex="-1">A</button><button class="kc" data-k="s" tabindex="-1">S</button><button class="kc" data-k="d" tabindex="-1">D</button>
+        </div>
+        <div class="drive-s" id="drive-s">보행 켜면 활성</div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<aside id="side">
+  <div class="glass panel" id="panel">
+    <section class="pg" data-pg="sense">
+      <header class="ph"><h2>센서</h2><p>영상을 누르면 메인 화면과 바뀝니다</p></header>
+      <figure class="feed" data-slot="a">
+        <div class="fb ratio" tabindex="0"><img alt=""><canvas hidden></canvas>
+          <div class="none" hidden><svg class="i"><use href="assets/icons.svg#camera-off"/></svg><span></span></div>
+          <figcaption class="cap"><b class="ft"></b><span class="meta"></span></figcaption>
+          <button class="btn sm swap" tabindex="-1"></button></div>
+        <div class="scale" data-for="depth"><span id="sc-near">0.25 m</span><i></i><span id="sc-far">3 m</span></div>
+      </figure>
+      <figure class="feed grow" data-slot="b">
+        <div class="fb" tabindex="0"><img alt=""><canvas hidden></canvas>
+          <div class="none" hidden><svg class="i"><use href="assets/icons.svg#camera-off"/></svg><span></span></div>
+          <figcaption class="cap"><b class="ft"></b><span class="meta"></span></figcaption>
+          <button class="btn sm swap" tabindex="-1"></button></div>
+      </figure>
+    </section>
+
+    <section class="pg" data-pg="legs" hidden>
+      <header class="ph"><h2>다리</h2><p>서보 부하 · 온도. 줄에 마우스를 올리면 그림에 표시</p></header>
+      <div class="legmap"><svg id="legs" viewBox="-14 22 218 162" role="img" aria-label="다리 서보 상태 그림"></svg></div>
+      <div class="stats">
+        <div><span class="k">다리 정상</span><b id="j-ok">—</b></div>
+        <div><span class="k">팔</span><span class="armdots" id="armdots"><i></i><i></i><i></i><i></i><i></i></span></div>
+        <div class="worst" id="jworst"></div>
+      </div>
+      <div class="jlist">
+        <div class="jh"><span>관절</span><span>부하</span><span></span><span>온도</span></div>
+        <div id="jrows"></div>
+      </div>
+    </section>
+
+    <section class="pg" data-pg="diag" hidden>
+      <header class="ph"><h2>진단</h2><p>지금 확인할 것과 각 값이 마지막으로 들어온 시각</p></header>
+      <div class="alerts" id="alerts"></div>
+      <h3 class="sub">센서 수신</h3>
+      <div class="ages" id="ages"></div>
+    </section>
+
+    <section class="pg" data-pg="log" hidden>
+      <header class="ph"><h2>기록</h2><p>로봇이 남긴 최근 30줄</p></header>
+      <div class="filters" role="radiogroup" aria-label="기록 거르기">
+        <button class="chip on" data-f="all" role="radio">전체</button><button class="chip" data-f="warn" role="radio">경고만</button><button class="chip" data-f="mode" role="radio">자세 변화</button>
+      </div>
+      <div id="log"></div>
+    </section>
+  </div>
+
+  <nav class="glass rail" role="tablist" aria-label="정보 패널">
+    <button id="estop" title="비상 정지 (Esc)"><b>STOP</b><small>Esc</small></button>
+    <span class="pill" aria-hidden="true"></span>
+    <button class="tab" role="tab" data-tab="sense"><svg class="i"><use href="assets/icons.svg#radar"/></svg>센서</button>
+    <button class="tab" role="tab" data-tab="legs"><svg class="i"><use href="assets/icons.svg#hexapod"/></svg>다리<em id="n-legs" hidden></em></button>
+    <button class="tab" role="tab" data-tab="diag"><svg class="i"><use href="assets/icons.svg#activity"/></svg>진단<em id="n-alerts" hidden></em></button>
+    <button class="tab" role="tab" data-tab="log"><svg class="i"><use href="assets/icons.svg#scroll-text"/></svg>기록</button>
+    <button id="fold" title="사이드바 접기/펴기 (` 키)"><svg class="i"><use href="assets/icons.svg#panel-right-close"/></svg><span id="fold-t">접기</span></button>
+  </nav>
+</aside>
+
+<div class="boot" id="boot">
+  <div class="glass card">
+    <span class="logo big"><svg class="i"><use href="assets/icons.svg#hexapod"/></svg></span>
+    <b>ROSpider</b><span id="boot-s">로봇에 연결하는 중</span><i class="bar"></i>
+  </div>
+</div>
+
+<dialog id="dlg" class="glass">
+  <form method="dialog">
+    <div class="dh"><span class="di" id="dlg-i"></span><h3 id="dlg-t"></h3></div>
+    <p id="dlg-b"></p>
+    <div class="da"><button class="btn" value="no" id="dlg-no">취소</button><button class="btn primary" value="ok" id="dlg-ok">확인 <kbd>Enter</kbd></button></div>
+  </form>
+</dialog>
+
+<dialog id="help" class="glass">
+  <form method="dialog">
+    <div class="dh"><span class="di"><svg class="i"><use href="assets/icons.svg#keyboard"/></svg></span><h3>단축키</h3></div>
+    <dl class="keylist">
+      <dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><kbd>Q</kbd><kbd>E</kbd></dt><dd>누르고 있는 동안 걷기 (앞·뒤, 회전, 옆걸음). 떼면 멈춤</dd>
+      <dt><kbd>Space</kbd></dt><dd>바로 멈춤 (명령 0)</dd>
+      <dt><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></dt><dd>속도 단계</dd>
+      <dt><kbd>Esc</kbd></dt><dd class="bad">비상 정지 (어느 화면에서나)</dd>
+      <dt><kbd>`</kbd></dt><dd>사이드바 접기 / 펴기</dd>
+      <dt><kbd>F</kbd></dt><dd>전체 화면</dd>
+      <dt><kbd>P</kbd></dt><dd>지금 메인 화면을 사진으로 저장</dd>
+      <dt><kbd>?</kbd></dt><dd>이 창</dd>
+    </dl>
+    <div class="da"><button class="btn primary" value="ok">닫기</button></div>
+  </form>
+</dialog>
+</body>
+</html>

@@ -3,8 +3,8 @@
 Shows the battery, a motor map (18 leg servos + 5 arm servos), the arm camera, the levelled lidar scan,
 the IMU, which input drives the legs (cmd_gate's `source`), and a log. Drives with W A S D (forward,
 back, turn) and Q E (step sideways) while the keys are held, speed 1 2 3; Space brakes; Esc or the
-red button is the EMERGENCY STOP. /demo (12/06) is a demo view of the same: the arm camera full screen
-with the controls laid over it. Standard library only (http.server), so it runs on the Jetson
+red button is the EMERGENCY STOP. The demo view (12/06; since 12/11 the main page at /, also /demo): the
+arm camera full screen with the controls laid over it. The control page above is at /control. Standard library only (http.server), so it runs on the Jetson
 without anything to install, and in the simulator the same.
 
   inputs   battery (sensor_msgs/BatteryState, rsp_sensors battery_adapter), scan (LaserScan),
@@ -73,6 +73,10 @@ from std_msgs.msg import Bool, String
 
 from .core import (ARM_JOINTS, LEG_JOINTS, ServoTable, clamp_cmd, depth_view, downsample_scan, load_level, rpy_from_quat,
                    temp_level)
+
+
+ASSET_TYPES = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml",
+               ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8", ".png": "image/png"}
 
 
 def _share(*parts) -> Path:
@@ -200,6 +204,8 @@ class Dashboard(Node):
         # same endpoints as the control page; at /demo
         demo = _share("rsp_dashboard", "web", "demo.html")
         self.demo_html = demo.read_text(encoding="utf-8") if demo.exists() else None
+        # 12/11: the demo page (the 12/09 glass-sidebar version) loads its font, icons, CSS and JS from web/assets/
+        self.assets = _share("rsp_dashboard", "web", "assets")
         self.server = ThreadingHTTPServer((g("bind"), int(g("port"))), self._handler())
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.note(f"dashboard on http://{g('bind')}:{g('port')} (commands -> {g('cmd_topic')})")
@@ -567,10 +573,21 @@ class Dashboard(Node):
                 self.wfile.write(body)
 
             def do_GET(self):
-                if self.path in ("/", "/index.html"):
-                    self._send(200, node.html.encode(), "text/html; charset=utf-8")
-                elif self.path in ("/demo", "/demo.html") and node.demo_html is not None:
+                path = self.path.split("?", 1)[0]     # the demo page takes view options as a query (?tab=legs)
+                # 12/11 (user): the demo page is the main page at /; the control page moved to /control
+                if path in ("/", "/demo", "/demo.html") and node.demo_html is not None:
                     self._send(200, node.demo_html.encode(), "text/html; charset=utf-8")
+                elif path in ("/", "/control", "/index.html"):
+                    self._send(200, node.html.encode(), "text/html; charset=utf-8")
+                elif path.startswith("/assets/"):
+                    rel = Path(path[len("/assets/"):])
+                    f = node.assets / rel
+                    # nothing outside web/assets: no "..", no absolute path (checked on the name, not resolved:
+                    # a symlink install points the files into the source tree)
+                    if rel.parts and ".." not in rel.parts and not rel.is_absolute() and f.is_file():
+                        self._send(200, f.read_bytes(), ASSET_TYPES.get(f.suffix, "application/octet-stream"))
+                    else:
+                        self._send(404, b"not found", "text/plain")
                 elif self.path.startswith("/state"):
                     self._send(200, json.dumps(node.snapshot()).encode(), "application/json")
                 elif self.path.startswith("/camera.jpg") or self.path.startswith("/depth.jpg"):
