@@ -101,6 +101,12 @@ class MixedVelocityCommand(mdp_v1.CenterlineVelocityCommand):
         col_flat = torch.tensor([k == "flat" for k in kinds], device=self.device)
         self.is_set_env = col_set[ter.terrain_types]
         self.is_flat_env = col_flat[ter.terrain_types]
+        self.back_next = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
+
+    def reset(self, env_ids: Sequence[int] | None = None):
+        # a robot that ended its episode before its backward switch must not start the next one backward
+        self.back_next[slice(None) if env_ids is None else env_ids] = False
+        return super().reset(env_ids)
 
     def _resample_command(self, env_ids: Sequence[int]):
         super()._resample_command(env_ids)          # set-style command for everyone first
@@ -134,6 +140,34 @@ class MixedVelocityCommand(mdp_v1.CenterlineVelocityCommand):
                 v[:, 2] = torch.where(m == 3, u(0.2, c.flat_wz[1]) * sgn(), v[:, 2])
                 self.vel_command_b[flat] = v
                 self.is_standing_env[flat] = m == 5
+        if c.set_back > 0.0:
+            self._set_back(ids[~self.is_flat_env[ids]])
+
+    def _set_back(self, ids: torch.Tensor):
+        """12/13 (user: the stair gait does not walk backward on the robot; "후진도 학습시켜봐"): on the
+        stair set and the rough columns the command is forward for the whole episode, so backward was
+        only ever learned on flat ground. A share set_back of them walks forward for set_back_after
+        seconds (partway up the set), then backward for the rest of the episode, still holding the
+        heading up the set: backing down the steps. No centre-line pursuit while backing (it assumes
+        forward motion); the lateral offset penalty and off_course still apply."""
+        if not len(ids):
+            return
+        c = self.cfg
+        u = lambda n, lo, hi: torch.empty(n, device=self.device).uniform_(lo, hi)  # noqa: E731
+        go = self.back_next[ids]
+        b = ids[go]
+        if len(b):
+            self.vel_command_b[b, 0] = u(len(b), *c.set_back_vx)
+            self.vel_command_b[b, 1] = 0.0
+            self.is_pursuit_env[b] = False
+            self.is_standing_env[b] = False
+            self.back_next[b] = False
+            self.time_left[b] = 1.0e4                 # backward until the episode ends
+        f = ids[~go]
+        if len(f):
+            pick = torch.rand(len(f), device=self.device) < c.set_back
+            self.back_next[f] = pick
+            self.time_left[f[pick]] = u(int(pick.sum()), *c.set_back_after)
 
 
 @configclass
@@ -147,6 +181,11 @@ class MixedVelocityCommandCfg(mdp_v1.CenterlineVelocityCommandCfg):
     flat_resample_s: tuple[float, float] = (8.0, 12.0)
     # shares of forward, backward, sideways, turn, mixed, stand on flat columns; None = uniform draw (v4)
     flat_modes: tuple | None = None
+    # share of stair-set and rough-column episodes that turn to backward after set_back_after seconds
+    # (_set_back); 0 = forward only, as every run before 12/13
+    set_back: float = 0.0
+    set_back_vx: tuple[float, float] = (-0.10, -0.04)
+    set_back_after: tuple[float, float] = (8.0, 25.0)
 
 
 def _on_set(env, command_name: str) -> torch.Tensor:

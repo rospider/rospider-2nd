@@ -10,7 +10,9 @@ end), and how large the learned residual is next to the tripod prior.
   RSP_SCAN_X0=0.42 ./rospider rl rl/scripts/eval_flat.py --ckpt <container path> \
       --task Rsp-Flat-v3V [--per 64] [--secs 15] [--zero]
 
---zero runs the tripod prior alone (policy output 0), for comparison.
+--zero runs the tripod prior alone (policy output 0), for comparison. --scale k multiplies the
+policy output by k, as the runner's residual_scale parameter does (12/12). One difference: here the
+observed last action is the scaled one, on the robot it is the policy's own output.
 """
 import argparse
 import math
@@ -26,6 +28,7 @@ parser.add_argument("--task", required=True)
 parser.add_argument("--per", type=int, default=64)
 parser.add_argument("--secs", type=float, default=15.0)
 parser.add_argument("--zero", action="store_true")
+parser.add_argument("--scale", type=float, default=1.0, help="residual_scale: policy output times this")
 parser.add_argument("--seed", type=int, default=7)
 parser.add_argument("--more", action="store_true", help="the direction tests (back, side, diagonal, arcs)")
 parser.add_argument("--terms", action="store_true",
@@ -120,6 +123,8 @@ for k in range(steps):
         a = mlp(obs if mu is None else (obs - mu) / (sg + 1e-2))
     if args.zero:
         a = torch.zeros_like(a)
+    elif args.scale != 1.0:
+        a = a * args.scale
     obs, _, term, trunc, _ = env.step(a)
     obs = obs["policy"]
     if k == warm:
@@ -153,7 +158,7 @@ lat = -d[:, 0] * torch.sin(yaw0) + d[:, 1] * torch.cos(yaw0)
 dyaw = yaw_acc
 dist = d.norm(dim=1).clamp(min=1e-3)
 print(f"{'command':14s} {'vx m/s':>7s} {'vy m/s':>7s} {'wz deg/s':>8s} {'side/m':>7s} {'yaw deg/m':>9s} "
-      f"{'fell':>5s} {'residual':>8s} {'prior':>6s} {'vx body':>8s} {'vy body':>8s} {'tau rms':>8s} {'roll':>5s} {'pitch':>5s} {'rate':>6s}   ({'prior only' if args.zero else 'policy'}, {P} robots, {T:.0f} s)")
+      f"{'fell':>5s} {'residual':>8s} {'prior':>6s} {'vx body':>8s} {'vy body':>8s} {'tau rms':>8s} {'roll':>5s} {'pitch':>5s} {'rate':>6s}   ({'prior only' if args.zero else 'policy' if args.scale == 1.0 else f'policy x{args.scale:g}'}, {P} robots, {T:.0f} s)")
 for g, (name, vx, vy, wz) in enumerate(TESTS):
     s = slice(g * P, (g + 1) * P)
     walked = dist[s].mean().item() > 0.2

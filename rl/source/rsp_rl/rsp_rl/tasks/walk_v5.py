@@ -138,6 +138,7 @@ class RspMixedV5EnvCfg(RspMixedV4EnvCfg):
         if modes:
             self.commands.base_velocity.flat_modes = tuple(float(v) for v in modes.split(","))
             self.commands.base_velocity.flat_resample_s = (5.0, 10.0)
+        self.commands.base_velocity.set_back = _f("RSP_SET_BACK", 0.0)   # walk_v4.MixedVelocityCommand._set_back
         self.rewards.base_linear_velocity.params["std"] = _f("RSP_LINVEL_STD", 0.05)
         w = _f("RSP_AVGVEL_W", 4.0)
         if w != 0.0:
