@@ -63,6 +63,19 @@
     cmd_timeout: 0.5             # no cmd_vel for this long = stop; 0 = keep the last command
     gait_hz: 0.0                 # 0 = the step rate in policy.json; else the gait clock's rate [Hz]
 
+# the second runner (robot.launch.py gait_policy_dir, 12/13): the same settings, but the tripod prior alone
+# (residual_scale 0, docs/design/final-plan.md 8.26). The page's 새 보행 button switches it on instead of `runner`.
+/**/runner_gait:
+  ros__parameters:
+    enabled: false
+    joint_source: command
+    limit_factor: 0.95
+    residual_scale: 0.0          # 0 = the policy's tripod prior only (needs a policy with a prior: v5)
+    lowpass_hz: 0.0
+    input_timeout: 0.2
+    cmd_timeout: 0.5
+    gait_hz: 0.0
+
 /**/servo_bridge:
   ros__parameters:
     armed: false                 # false = servo_preview only; true sends servo commands

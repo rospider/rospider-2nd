@@ -18,6 +18,7 @@
 # view: nothing is written to the servos (rsp_hw readonly, servo bridge not armed), so the robot cannot move;
 # the page's buttons and keys run the whole chain (stand ramp, walking policy) as a dry run.
 # Policy: ~/rsp_ws/policy/$POLICY on the Jetson (default policy_r1n), mounted read-only.
+# 새 보행 button (12/13): ~/rsp_ws/policy/$GAIT_POLICY (default policy_v5p, the tripod prior alone) if it is there.
 # Needs /dev/rrc free: the vendor autostart (start_app_node.service) must not be running; this script refuses if it is.
 # The control page is then at http://<jetson>:8080 (Tailscale: http://100.109.14.82:8080).
 set -uo pipefail
@@ -25,10 +26,14 @@ CMD="${1:-view}"
 J="${2:-ubuntu@100.109.14.82}"
 TAG="${RSP_IMAGE:-$(ssh "$J" "docker images rospider-jetson --format '{{.Tag}}' | sort -r | head -1" | sed 's/^/rospider-jetson:/')}"
 POLICY="${POLICY:-policy_r1n}"
+GAIT_POLICY="${GAIT_POLICY:-policy_v5p}"
 case "$CMD" in
 view|drive)
   if [ "$CMD" = drive ]; then RO=false; ARMED=true; else RO=true; ARMED=false; fi
   ssh "$J" "test -f ~/rsp_ws/policy/$POLICY/policy.onnx" || { echo "no ~/rsp_ws/policy/$POLICY on the Jetson"; exit 1; }
+  GAIT_ARG=""
+  if ssh "$J" "test -f ~/rsp_ws/policy/$GAIT_POLICY/policy.onnx"; then GAIT_ARG="gait_policy_dir:=/policy/$GAIT_POLICY"
+  else echo "no ~/rsp_ws/policy/$GAIT_POLICY on the Jetson: no 새 보행 button"; fi
   ssh "$J" 'systemctl is-active --quiet start_app_node.service' && { echo "vendor autostart is running (holds /dev/rrc): not starting"; exit 1; }
   # the vendor button_scan.service (wifi_manager/button_scan.py, always on) keeps the port open but never
   # reads it (SDK Board() without enable_reception) and writes only a buzzer beep when its KEY1/KEY2 is held;
@@ -43,8 +48,8 @@ view|drive)
     -e FASTRTPS_DEFAULT_PROFILES_FILE=/fastdds_udp.xml \
     $TAG bash -c 'ros2 launch rsp_hw hw.launch.py readonly:=$RO read_positions:=cycle & \
                   ros2 launch rsp_bringup board.launch.py teleop:=none dashboard:=true \
-                    policy_dir:=/policy/$POLICY legs_armed:=$ARMED; wait'" || exit 1
-  echo "started $TAG as container rsp ($CMD: servos $([ $CMD = drive ] && echo DRIVEN || echo 'not written'), $POLICY). Page: http://${J#*@}:8080"
+                    policy_dir:=/policy/$POLICY $GAIT_ARG legs_armed:=$ARMED; wait'" || exit 1
+  echo "started $TAG as container rsp ($CMD: servos $([ $CMD = drive ] && echo DRIVEN || echo 'not written'), $POLICY${GAIT_ARG:+, 새 보행 $GAIT_POLICY}). Page: http://${J#*@}:8080"
   ;;
 sensors)
   ssh "$J" 'mkdir -p ~/rsp_ws/run; cd ~/rsp_ws/run

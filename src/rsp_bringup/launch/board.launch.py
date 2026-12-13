@@ -25,6 +25,8 @@ Parts (all in namespace /rsp):
   visit_places      (rsp_nav)    places:=...
   arm.launch.py     (rsp_arm)    arm:=true
   dashboard         (rsp_dashboard) dashboard:=true; drives through cmd_gate like a teleop (cmd_vel_teleop),
+                                 its 기본자세 also moves the arm to walking pose 2 (arm_walk_pose:=true, not with
+                                 arm:=true) through a second servo bridge arm_pose_bridge with the arm's servo table
                                  E-STOP = cmd_gate's stop latch + arm/stop. servo_poll:=true reads the servos'
                                  temperature and voltage from the vendor driver, one servo every 0.5 s
 
@@ -52,7 +54,8 @@ def _setup(context):
     out = [
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(BRINGUP, "launch", "robot.launch.py")),
-            launch_arguments={"namespace": ns, "policy_dir": cfg("policy_dir"), "front_scan": cfg("front_scan"),
+            launch_arguments={"namespace": ns, "policy_dir": cfg("policy_dir"), "gait_policy_dir": cfg("gait_policy_dir"),
+                              "front_scan": cfg("front_scan"),
                               "fake": cfg("fake"), "fake_scene": cfg("fake_scene"), "armed": cfg("legs_armed")}.items()),
         Node(package="rsp_nav", executable="cmd_gate", name="cmd_gate", namespace=ns, output="screen"),
     ]
@@ -78,15 +81,42 @@ def _setup(context):
                              "map_origin_file": saved_map.replace(".yaml", "_origin.txt") if saved_map else ""}]))
     elif nav != "none":
         raise RuntimeError(f"nav:={nav}: none, slam or map")
+    # 12/13 (user: "보행 할때는 로봇팔 보행 자세로"): the page's stand ramp also takes the arm to walking pose 2
+    # (hardware.yaml arm_walk2_pulses; the pose the walking model rospider_walk2 has). It goes out through a servo
+    # bridge of its own with the arm's servo table, the same guards as the legs. Not with arm:=true: there the arm
+    # node owns the arm. The gripper / laser servo (r_joint, ID 24) is not in the arm's table and is not touched.
+    arm_pose = []
+    if on("dashboard") and on("arm_walk_pose") and not on("arm"):
+        import yaml
+        from rsp_policy_runner.servo_map import ServoMap
+        desc = get_package_share_directory("rsp_description")
+        arm_map = os.path.join(desc, "config", "servos_arm.yaml")
+        with open(os.path.join(desc, "config", "hardware.yaml")) as f:
+            pulses = yaml.safe_load(f)["arm_walk2_pulses"]
+        sm = ServoMap.load(arm_map)
+        arm_pose = [sm.pulse_to_rad(n, pulses[n]) for n in sm.names]
+        out.append(Node(package="rsp_policy_runner", executable="servo_bridge", name="arm_pose_bridge", namespace=ns,
+                        output="screen",
+                        parameters=[{"servo_map": arm_map, "urdf": os.path.join(desc, "urdf", "rospider.urdf"),
+                                     "armed": on("legs_armed"), "rate_hz": 20.0, "start_s": 2.0, "limit_factor": 0.95}],
+                        remappings=[("joint_targets", f"/{ns}/arm_pose/joint_targets"),
+                                    ("joint_states", "/controller_manager/joint_states"),
+                                    ("servo_command", "/servo_controller"),
+                                    ("servo_preview", f"/{ns}/arm_pose/servo_preview")]))
     if on("dashboard"):
         out.append(Node(package="rsp_dashboard", executable="dashboard", name="dashboard", namespace=ns, output="screen",
                         parameters=[{"poll_servos": on("servo_poll"),
                                      # the mode buttons (stand, walk, torque off): the default pose and the runner
                                      "policy_dir": cfg("policy_dir"), "legs_armed": on("legs_armed"),
+                                     # 새 보행 button: the second runner, only if it was started
+                                     "gait_runner_node": "runner_gait" if cfg("gait_policy_dir") and cfg("policy_dir") else "",
                                      # the arm: angles from the vendor driver (arm joints included, commanded),
                                      # targets from our arm node (arm.launch.py, namespace rsp/arm)
                                      "arm_states": "/controller_manager/joint_states",
-                                     "arm_targets": f"/{ns}/arm/joint_targets"}]))
+                                     "arm_targets": f"/{ns}/arm/joint_targets",
+                                     # the stand ramp's arm part: joint1..5 [rad] comma separated, "" = arm left alone
+                                     "arm_pose": ",".join(f"{v:.4f}" for v in arm_pose),
+                                     "arm_pose_topic": f"/{ns}/arm_pose/joint_targets"}]))
     if on("arm"):
         ARM = get_package_share_directory("rsp_arm")
         out.append(IncludeLaunchDescription(
@@ -102,6 +132,10 @@ def generate_launch_description():
     arg = DeclareLaunchArgument
     return LaunchDescription([
         arg("policy_dir", default_value="", description="exported walking policy (policy.onnx + policy.json)"),
+        arg("arm_walk_pose", default_value="true",
+            description="dashboard: 기본자세 also moves the arm to walking pose 2 (hardware.yaml arm_walk2_pulses)"),
+        arg("gait_policy_dir", default_value="",
+            description="policy with a tripod prior (v5) for the page's 새 보행: prior alone (runner_gait)"),
         arg("front_scan", default_value="false", description="false for a blind policy (r1); true feeds the depth map"),
         arg("legs_armed", default_value="false", description="true: the legs' servo bridge sends to the servos"),
         arg("teleop", default_value="joy", description="joy | none"),

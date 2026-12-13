@@ -75,6 +75,7 @@ class PolicyRunner(Node):
         self.last_action = np.zeros(n)
         self.ang_vel, self.grav, self.cmd = np.zeros(3), GRAVITY.copy(), np.zeros(3)
         self.front = None
+        self.was_on = False
         self.t_imu = self.t_joint = 0.0
         self.t_cmd = 0.0
         self.freq_hz = float(self.prior.p["freq_hz"])
@@ -116,9 +117,23 @@ class PolicyRunner(Node):
     def _front(self, m: Float32MultiArray):
         self.front = np.asarray(m.data, dtype=np.float64)
 
+    def _restart(self):
+        """fresh state each time the runner is switched on: it starts from the default pose (where the page's
+        stand ramp leaves the legs), not from the last target of the previous walk (12/13: with two runners
+        that take turns, the one switched on would otherwise jump from wherever it stopped)"""
+        self.q, self.dq = self.c.default_pos.copy(), np.zeros(len(self.c.joint_names))
+        self.last_action[:] = 0.0
+        self.obs.reset()
+        self.safety.prev = None
+        self.prior.phase = 0.0
+
     def _tick(self):
         if not self.get_parameter("enabled").value:
+            self.was_on = False
             return
+        if not self.was_on:
+            self.was_on = True
+            self._restart()
         now = time.monotonic()
         stale = (now - self.t_imu > self.get_parameter("input_timeout").value
                  or (self.get_parameter("joint_source").value == "readback"

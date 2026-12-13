@@ -173,7 +173,7 @@ body.estop #stage::after { opacity: 1; }
                 box-shadow: var(--hi), 0 2px 6px rgba(0, 0, 0, .3); transition: transform var(--t) var(--ease); }
 
 .dock-b { display: flex; align-items: stretch; gap: .65rem; }
-.modes { flex: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; min-width: 0; }
+.modes { flex: 1; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .5rem; min-width: 0; }
 .act { min-width: 0; display: flex; align-items: center; gap: .65rem; padding: .6rem .75rem; border-radius: var(--r2); text-align: left;
        background: var(--tint); border: 1px solid var(--hair); color: var(--ink-2); position: relative;
        transition: background var(--t) var(--ease), border-color var(--t) var(--ease), color var(--t) var(--ease), transform var(--t-fast), box-shadow var(--t) var(--ease); }

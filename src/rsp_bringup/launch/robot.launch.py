@@ -9,7 +9,9 @@ armed false (the `armed` argument, default false). Both have to be changed on pu
 
 Arguments: namespace [rsp], params [config/robot.yaml], interfaces [config/interfaces_robot.yaml:
 our topic -> vendor topic], urdf, servo_map, policy_dir [empty = no walking nodes],
-front_scan [true: the policy uses the depth map], fake [false], fake_params.
+gait_policy_dir [empty = none: a second runner `runner_gait` with this policy, the tripod prior alone
+(config runner_gait, residual_scale 0); it shares joint_targets with `runner`, and only the one that is
+enabled publishes], front_scan [true: the policy uses the depth map], fake [false], fake_params.
 Our topics live in the namespace: /rsp/imu, /rsp/joint_states, /rsp/scan, /rsp/cmd_vel, ...
 """
 import os
@@ -48,6 +50,11 @@ def _setup(context):
             rate = float(yaml.safe_load(f)["policy_rate_hz"])
         nodes += [
             node("rsp_policy_runner", "runner", "runner", extra=paths),
+        ]
+        if cfg("gait_policy_dir"):
+            nodes.append(node("rsp_policy_runner", "runner", "runner_gait",
+                              extra={"urdf": cfg("urdf"), "policy_dir": cfg("gait_policy_dir")}))
+        nodes += [
             node("rsp_policy_runner", "servo_bridge", "servo_bridge", ["servo_command"],
                  extra={"urdf": cfg("urdf"), "servo_map": cfg("servo_map"), "rate_hz": rate,
                         "armed": cfg("armed").lower() == "true"}),
@@ -86,6 +93,7 @@ def generate_launch_description():
             description="full model with sensor frames, for robot_state_publisher when fake is true"),
         arg("servo_map", default_value=os.path.join(DESC, "config", "servos.yaml")),
         arg("policy_dir", default_value=""),
+        arg("gait_policy_dir", default_value="", description="second policy for the tripod prior alone (runner_gait)"),
         arg("armed", default_value="false", description="true: the servo bridge sends to the servos (robot test step)"),
         arg("front_scan", default_value="true"),
         arg("fake", default_value="false"),

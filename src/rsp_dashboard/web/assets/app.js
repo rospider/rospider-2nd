@@ -12,10 +12,11 @@ const NEAR = { bad: 0.25, warn: 0.45 };
 const SHOW_NEAR = false;   // nearest-obstacle dot on the lidar, off as on web/demo.html (12/06: no avoidance yet)
 const SELF_R = 0.15;       // m: the lidar sees the robot's own legs at 11-12 cm, ignored
 const MODE = { unknown: "모름", limp: "힘 빠짐", standing: "일어서는 중", stand: "기본자세", settling: "멈추는 중",
-               walk_flat: "평지 보행", walk_stairs: "계단 보행" };
+               walk_flat: "평지 보행", walk_stairs: "계단 보행", walk_gait: "새 보행" };
 const SHORT_WHY = { "우리 보드 드라이버(hw:=rsp, 읽기 전용 아님)에서만": "읽기 전용 모드", "보행 중: 먼저 기본자세": "기본자세 먼저",
                     "정책(policy_dir)이 없어 기본자세를 모름": "정책 없음", "보행 정책이 없음(policy_dir)": "정책 없음",
-                    "보행 노드가 없음": "보행 노드 없음", "먼저 기본자세": "기본자세 먼저" };
+                    "보행 노드가 없음": "보행 노드 없음", "먼저 기본자세": "기본자세 먼저",
+                    "새 보행 정책이 없음(gait_policy_dir)": "정책 없음" };
 const FEED = { cam: "팔 카메라", depth: "깊이", lidar: "라이다" };
 const SLOT = { a: "depth", b: "lidar" };   // each sidebar slot's own feed
 
@@ -141,10 +142,10 @@ function render() {
 // Plain buttons (user 12/09: "단계별 파이프라인이 아니라 그냥 누르면 되게"): the current mode is marked, buttons that
 // cannot act now are locked and say why; nothing is singled out as "next".
 const CHECK = icon("check"), LOCK = icon("lock");
-const MODE_ICON = { stand: "hexapod", walk_flat: "footprints", walk_stairs: "stairs-arrow-up-right", torque_off: "power" };
+const MODE_ICON = { stand: "hexapod", walk_flat: "footprints", walk_stairs: "stairs-arrow-up-right", walk_gait: "activity", torque_off: "power" };
 function renderSteps() {
   const c = S.ctl; if (!c) return;
-  const here = { stand: "stand", standing: "stand", settling: "stand", walk_flat: "walk_flat", walk_stairs: "walk_stairs", limp: "torque_off" }[c.mode];
+  const here = { stand: "stand", standing: "stand", settling: "stand", walk_flat: "walk_flat", walk_stairs: "walk_stairs", walk_gait: "walk_gait", limp: "torque_off" }[c.mode];
   document.querySelectorAll(".act[data-do]").forEach((btn) => {
     const d = btn.dataset.do, why = c.can[d];
     const isHere = d === here, locked = !isHere && why !== null && why !== undefined;
@@ -155,9 +156,9 @@ function renderSteps() {
     setHTML(btn.querySelector(".b"), locked ? LOCK : icon(MODE_ICON[d]));
     let sm;
     if (isHere && (c.mode === "standing" || c.mode === "settling")) sm = c.mode === "standing" ? "일어서는 중…" : "멈추는 중…";
-    else if (isHere) sm = CHECK + ({ stand: "지금 서 있음", walk_flat: "지금 보행 중", walk_stairs: "지금 보행 중", torque_off: "지금 힘 빠짐" }[d]);
+    else if (isHere) sm = CHECK + ({ stand: "지금 서 있음", walk_flat: "지금 보행 중", walk_stairs: "지금 보행 중", walk_gait: "지금 보행 중", torque_off: "지금 힘 빠짐" }[d]);
     else if (locked) sm = esc(SHORT_WHY[why] || why);
-    else sm = { stand: isWalking() ? "멈추고 서기" : `약 ${c.stand_s}초 동안 일어서기`, walk_flat: "보통 속도", walk_stairs: "느리게",
+    else sm = { stand: isWalking() ? "멈추고 서기" : `약 ${c.stand_s}초 동안 일어서기`, walk_flat: "보통 속도", walk_stairs: "느리게", walk_gait: "평지, 덜 흔들림",
                 torque_off: "손으로 받친 뒤" }[d];
     setHTML(btn.querySelector("small"), sm);
   });
@@ -166,7 +167,7 @@ function renderSteps() {
   else if (c.mode === "standing") h = `<i class="pulse"></i><b>일어서는 중</b><span class="mut">— 지금 자세에서 천천히, 약 ${c.stand_s}초</span>`;
   else if (c.mode === "settling") h = `<i class="pulse"></i><b>멈추는 중</b><span class="mut">— 걸음을 멈추고 기본자세로</span>`;
   else if (isWalking()) h = `<b class="go">${MODE[c.mode]}</b><span class="mut">— W A S D Q E 를 누르고 있는 동안 걷습니다 · Space 멈춤</span>`;
-  else if (c.mode === "stand") h = `<b>기본자세</b><span class="mut">— 평지 보행이나 계단 보행을 누르면 걸을 수 있습니다</span>`;
+  else if (c.mode === "stand") h = `<b>기본자세</b><span class="mut">— 보행 버튼(평지, 새 보행, 계단)을 누르면 걸을 수 있습니다</span>`;
   else if (c.mode === "limp") h = `<b class="warn">힘 빠짐</b><span class="mut">— 로봇을 받친 채 기본자세를 누르세요</span>`;
   else h = `<b>자세 모름</b><span class="mut">— 로봇을 받친 채 기본자세를 누르세요</span>`;
   setHTML($("hint"), h);
@@ -177,8 +178,8 @@ async function doMode(d) {
   if (d === "torque_off" && !await ask({ title: "토크를 해제할까요?", body: "모든 서보의 힘이 빠져 로봇이 주저앉습니다.\n로봇을 손으로 받친 뒤에 누르세요.",
                                          ok: "토크 해제", level: "warn", iconName: "power" })) return;
   if (d.startsWith("walk") && !isWalking() && !await ask({ title: `${MODE[d]}을 시작할까요?`,
-      body: `보행 정책이 켜집니다. 그 뒤로는 W A S D Q E를 누르고 있는 동안 걷고, 떼면 멈춥니다.${d === "walk_stairs" ? "\n계단 보행은 속도 상한이 낮습니다." : ""}`,
-      ok: "보행 시작", iconName: d === "walk_stairs" ? "stairs-arrow-up-right" : "footprints" })) return;
+      body: `보행 정책이 켜집니다. 그 뒤로는 W A S D Q E를 누르고 있는 동안 걷고, 떼면 멈춥니다.${d === "walk_stairs" ? "\n계단 보행은 속도 상한이 낮습니다." : d === "walk_gait" ? "\n새 보행은 기준 걸음새만 씁니다(v5). 평지 전용이고, 계단은 오르지 못합니다." : ""}`,
+      ok: "보행 시작", iconName: MODE_ICON[d] })) return;
   try {
     const r = await fetch("/mode", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ do: d }) });
     const j = await r.json();

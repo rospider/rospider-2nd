@@ -20,7 +20,7 @@ without anything to install, and in the simulator the same.
            arm/stop (Bool): the arm drops its motion. While stopped the page cannot drive.
 
 Robot modes (12/06, user request: buttons for 기본자세, 토크 해제, 비상 정지, 평지 보행, 계단 보행), POST /mode
-{"do": stand | walk_flat | walk_stairs | torque_off}; the state machine is in _mode_tick:
+{"do": stand | walk_flat | walk_stairs | walk_gait | torque_off}; the state machine is in _mode_tick:
   stand        legs from where they are (joint_states, or the policy's last targets while walking) to the
                policy's default pose (policy_dir/policy.json default_joint_pos) over stand_s [5 s], smoothstep,
                published on joint_targets (servo_bridge sends them when the legs are armed). From walking it
@@ -29,6 +29,17 @@ Robot modes (12/06, user request: buttons for 기본자세, 토크 해제, 비�
   walk_stairs  the same policy (r1n learned flat and 1-6 cm stairs together, blind) with the lower
                speed limits stairs_limits [-0.05, 0.10, 0.0, 0.30] (to be set on the robot); switching
                between the two while walking only changes the limits.
+  walk_gait    (12/13, user: a button for the new gait) the second runner gait_runner_node [""; board.launch.py
+               sets runner_gait when gait_policy_dir is given]: the v5 policy's tripod prior alone (residual_scale 0,
+               docs/design/final-plan.md 8.26: the steadiest on flat ground; not for stairs), speed limits
+               gait_limits [-0.10, 0.15, 0.08, 0.4] (the range it was measured at). Only from the default pose; it
+               is a different runner, so the page goes through 기본자세 to switch between it and walk_flat/stairs.
+               Both policies have the same default pose (checked 12/13).
+  arm          (12/13, user: "보행 할때는 로봇팔 보행 자세로") if arm_pose ["": off] is given (joint1..5 [rad],
+               comma separated; board.launch.py: walking pose 2, hardware.yaml arm_walk2_pulses), every stand ramp also
+               moves the arm from its angles (arm_states) to that pose over the same stand_s, published on
+               arm_pose_topic for a servo bridge with the arm's servo table. The servos then hold it while walking.
+               No arm angles yet: the legs stand and the arm is left alone (noted on the page).
   torque_off   torque_topic [/rsp/hw/torque] false: all servos limp (our board driver, hw:=rsp only);
                refused while walking.
 The emergency stop does not change the mode (the legs keep standing under the policy, command zero).
@@ -75,6 +86,8 @@ from .core import (ARM_JOINTS, LEG_JOINTS, ServoTable, clamp_cmd, depth_view, do
                    temp_level)
 
 
+WALKS = ("walk_flat", "walk_stairs", "walk_gait")   # the walking modes (each switches a runner on)
+
 ASSET_TYPES = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml",
                ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8", ".png": "image/png"}
 
@@ -115,6 +128,10 @@ class Dashboard(Node):
         p("stand_s", 5.0)                         # 12/06 user: 2 s -> 5 s
         p("settle_s", 1.0)
         p("stairs_limits", [-0.05, 0.10, 0.0, 0.30])
+        p("gait_runner_node", "")
+        p("arm_pose", "")
+        p("arm_pose_topic", "arm_pose/joint_targets")
+        p("gait_limits", [-0.10, 0.15, 0.08, 0.4])
         p("torque_topic", "/rsp/hw/torque")
         p("legs_armed", False)
         g = lambda n: self.get_parameter(n).value  # noqa: E731
@@ -141,6 +158,11 @@ class Dashboard(Node):
         self.web_cmd, self.web_cmd_t, self.sending = (0.0, 0.0, 0.0), 0.0, False
         self.flat_limits = list(self.limits)
         self.stairs_limits = [float(v) for v in g("stairs_limits")]
+        self.gait_limits = [float(v) for v in g("gait_limits")]
+        self.arm_pose = [float(v) for v in str(g("arm_pose")).split(",") if v.strip()]
+        if self.arm_pose and len(self.arm_pose) != len(ARM_JOINTS):
+            raise RuntimeError(f"arm_pose needs {len(ARM_JOINTS)} angles ({ARM_JOINTS}), got {g('arm_pose')}")
+        self.pub_arm_pose = self.create_publisher(JointState, g("arm_pose_topic"), 10) if self.arm_pose else None
         self.stand_s, self.settle_s = float(g("stand_s")), float(g("settle_s"))
         self.legs_armed = bool(g("legs_armed"))
         self.default_pose, self.policy_name = None, None
@@ -152,7 +174,7 @@ class Dashboard(Node):
                 self.policy_name = os.path.basename(os.path.normpath(g("policy_dir")))
             except (OSError, KeyError, ValueError, TypeError) as e:
                 self.get_logger().error(f"dashboard: no default pose from {g('policy_dir')}: {e}")
-        # mode: unknown | limp | standing | stand | settling | walk_flat | walk_stairs
+        # mode: unknown | limp | standing | stand | settling | walk_flat | walk_stairs | walk_gait
         self.mode, self.mode_t, self.ramp = "unknown", time.monotonic(), None
 
         self.pub_cmd = self.create_publisher(Twist, g("cmd_topic"), 10)
@@ -179,12 +201,17 @@ class Dashboard(Node):
         self.pub_torque = self.create_publisher(Bool, g("torque_topic"), 10)
         from rcl_interfaces.srv import SetParameters
         self.SetParameters = SetParameters
-        self.runner_cli = self.create_client(SetParameters, f"{g('runner_node')}/set_parameters")
+        # walking mode -> the runner it switches on (walk_gait only if the second runner was started)
+        self.mode_runner = {"walk_flat": g("runner_node"), "walk_stairs": g("runner_node")}
+        if g("gait_runner_node"):
+            self.mode_runner["walk_gait"] = g("gait_runner_node")
+        self.runner_cli = {n: self.create_client(SetParameters, f"{n}/set_parameters")
+                           for n in set(self.mode_runner.values())}
         self.create_timer(0.05, self._mode_tick)
         # the runner may also be switched from a terminal (ros2 param set): follow it (12/06: the page thought
         # walking was off, allowed torque-off, and the runner's next target turned the torque back on)
         from rcl_interfaces.msg import ParameterEvent
-        self.runner_name, self.runner_on, self.torque_off_at = g("runner_node"), False, None
+        self.runner_on, self.torque_off_at = False, None
         self.create_subscription(ParameterEvent, "/parameter_events", self._param_event, 20)
 
         self.srv_client, self.poll_ids, self.poll_k, self.poll_future = None, [], 0, None
@@ -417,16 +444,19 @@ class Dashboard(Node):
             self._set_mode("limp")
 
     # ---- robot modes (buttons)
-    def _runner_enabled(self, on: bool):
+    def _runner_enabled(self, on: bool, mode: str = ""):
+        """on: switch on the runner of walking mode `mode`; off: switch off every runner (whichever was on)"""
         from rcl_interfaces.msg import Parameter, ParameterType, ParameterValue
         req = self.SetParameters.Request()
         req.parameters = [Parameter(name="enabled", value=ParameterValue(type=ParameterType.PARAMETER_BOOL, bool_value=on))]
-        fut = self.runner_cli.call_async(req)
-        fut.add_done_callback(lambda f: self.note(f"walking policy {'ON' if on else 'off'}"
-                                                  if f.exception() is None else f"runner did not answer: {f.exception()}"))
+        for name in ([self.mode_runner[mode]] if on else list(self.runner_cli)):
+            fut = self.runner_cli[name].call_async(req)
+            fut.add_done_callback(lambda f, n=name: self.note(f"walking policy {'ON' if on else 'off'} ({n})"
+                                                              if f.exception() is None else f"{n} did not answer: {f.exception()}"))
 
     def _param_event(self, e):
-        if not e.node.endswith("/" + self.runner_name):
+        runner = next((n for n in self.runner_cli if e.node.endswith("/" + n)), None)
+        if runner is None:
             return
         for prm in list(e.changed_parameters) + list(e.new_parameters):
             if prm.name != "enabled":
@@ -434,30 +464,38 @@ class Dashboard(Node):
             on = bool(prm.value.bool_value)
             with self.lock:
                 self.runner_on = on
-                if on and self.mode not in ("walk_flat", "walk_stairs"):
-                    self._set_mode("walk_flat")
-                    self.limits = list(self.flat_limits)
-                    self.note("walking policy turned ON from outside the page")
-                elif not on and self.mode in ("walk_flat", "walk_stairs"):
+                mine = self.mode in WALKS and self.mode_runner.get(self.mode) == runner
+                if on and not mine:
+                    mode = "walk_gait" if self.mode_runner.get("walk_gait") == runner else "walk_flat"
+                    self._set_mode(mode)
+                    self.limits = list(self.gait_limits if mode == "walk_gait" else self.flat_limits)
+                    self.note(f"walking policy ({runner}) turned ON from outside the page")
+                elif not on and mine:
                     self._set_mode("unknown")
-                    self.note("walking policy turned off from outside the page: press 기본자세")
+                    self.note(f"walking policy ({runner}) turned off from outside the page: press 기본자세")
 
     def _set_mode(self, mode: str):
         self.mode, self.mode_t = mode, time.monotonic()
 
     def can(self) -> dict:
         """what each button may do now: None = allowed, else the reason in words (shown on the page)"""
-        walking = self.mode in ("walk_flat", "walk_stairs")
+        walking = self.mode in WALKS
         busy = self.mode in ("standing", "settling")
         estop = self.s["estop"]
         r = {}
         r["stand"] = ("비상 정지 중" if estop else "정책(policy_dir)이 없어 기본자세를 모름" if self.default_pose is None
                       else "움직이는 중" if busy else None)
         walk = ("비상 정지 중" if estop else "보행 정책이 없음(policy_dir)" if self.default_pose is None
-                else "보행 노드가 없음" if not self.runner_cli.service_is_ready()
                 else "움직이는 중" if busy else None if walking or self.mode == "stand" else "먼저 기본자세")
-        r["walk_flat"] = walk if self.mode != "walk_flat" else "이미 평지 보행"
-        r["walk_stairs"] = walk if self.mode != "walk_stairs" else "이미 계단 보행"
+        for d, done in (("walk_flat", "이미 평지 보행"), ("walk_stairs", "이미 계단 보행"), ("walk_gait", "이미 새 보행")):
+            name = self.mode_runner.get(d)
+            r[d] = ("새 보행 정책이 없음(gait_policy_dir)" if name is None
+                    else done if self.mode == d
+                    else walk if walk is not None
+                    else "보행 노드가 없음" if not self.runner_cli[name].service_is_ready()
+                    # a different runner: stop and stand first (the page's 기본자세)
+                    else "보행 중: 먼저 기본자세" if walking and self.mode_runner.get(self.mode) != name
+                    else None)
         # 12/06 (user: "토크 끄기는 항상 가능하게"): also while walking or moving; only our driver can do it
         r["torque_off"] = "우리 보드 드라이버(hw:=rsp, 읽기 전용 아님)에서만" if not self._torque_listener() else None
         return r
@@ -468,20 +506,21 @@ class Dashboard(Node):
             if why is not None:
                 return False, why
             if do == "stand":
-                if self.mode in ("walk_flat", "walk_stairs"):
+                if self.mode in WALKS:
                     self.web_cmd, self.web_cmd_t = (0.0, 0.0, 0.0), 0.0
                     self._set_mode("settling")
                 else:
                     self._start_ramp(self.s["joints"])
-            elif do in ("walk_flat", "walk_stairs"):
-                self.limits = list(self.stairs_limits if do == "walk_stairs" else self.flat_limits)
+            elif do in WALKS:
+                self.limits = list({"walk_stairs": self.stairs_limits, "walk_gait": self.gait_limits}.get(do, self.flat_limits))
                 was = self.mode
                 self._set_mode(do)
                 if was == "stand":
-                    self._runner_enabled(True)
+                    self._runner_enabled(True, do)
             elif do == "torque_off":
                 self._torque_off_now()
         self.note({"stand": "기본자세로", "walk_flat": "평지 보행 (속도 상한 보통)", "walk_stairs": "계단 보행 (속도 상한 낮춤)",
+                   "walk_gait": "새 보행 (기준 걸음새만, 평지)",
                    "torque_off": "토크 해제: 서보 힘 빠짐"}[do])
         return True, None
 
@@ -495,7 +534,14 @@ class Dashboard(Node):
                 self.note(f"stand: no angle for {n}, not moving")
                 return
             start[n] = float(v)
-        self.ramp = (start, time.monotonic())
+        arm = None
+        if self.arm_pose:
+            got = [self.s["joints"].get(n, {}).get("pos") for n in ARM_JOINTS]
+            if all(v is not None for v in got):
+                arm = [float(v) for v in got]
+            else:
+                self.note("stand: no arm angles yet, the arm is left where it is")
+        self.ramp = (start, time.monotonic(), arm)
         self._set_mode("standing")
 
     def _mode_tick(self):
@@ -515,17 +561,25 @@ class Dashboard(Node):
                 return
             if self.s["estop"]:                   # hold where the ramp is
                 return
-            start, t0 = self.ramp
+            start, t0, arm = self.ramp
             u = min(1.0, (now - t0) / self.stand_s)
             k = u * u * (3 - 2 * u)
             m = JointState()
             m.header.stamp = self.get_clock().now().to_msg()
             m.name = list(LEG_JOINTS)
             m.position = [start[n] + k * (self.default_pose[n] - start[n]) for n in LEG_JOINTS]
+            ma = None
+            if arm is not None:
+                ma = JointState()
+                ma.header.stamp = m.header.stamp
+                ma.name = list(ARM_JOINTS)
+                ma.position = [a + k * (b - a) for a, b in zip(arm, self.arm_pose)]
             if u >= 1.0:
                 self.ramp = None
                 self._set_mode("stand")
         self.pub_targets.publish(m)
+        if ma is not None:
+            self.pub_arm_pose.publish(ma)
         if u >= 1.0:
             self.note("기본자세 도착")
 
@@ -555,6 +609,7 @@ class Dashboard(Node):
                     "depth": self.depth_stats, "depth_range": self.depth_range,
                     "limits": self.limits, "polling": self.srv_client is not None or now - self.hw_t < 5.0, "log": s["log"][-30:],
                     "ctl": {"mode": self.mode, "can": self.can(), "policy": self.policy_name, "armed": self.legs_armed,
+                            "gait": "walk_gait" in self.mode_runner,
                             "stand_s": self.stand_s}}
 
     def _handler(self):
