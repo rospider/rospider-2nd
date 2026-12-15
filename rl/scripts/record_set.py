@@ -45,6 +45,12 @@ parser.add_argument("--view", default="quarter", choices=sorted(VIEWS))
 parser.add_argument("--seed", type=int, default=None)
 parser.add_argument("--out", required=True)
 parser.add_argument("--task", default="Rospider-Stairs-Play-v0")
+parser.add_argument("--x0", type=float, default=0.0, help="start forward offset [m] (+ = nearer the first riser)")
+parser.add_argument("--back_at", type=float, default=None, help="12/14: switch to walking backward at this time [s]")
+parser.add_argument("--back_v", type=float, default=0.07)
+parser.add_argument("--turn_at", type=float, default=None, help="12/14: turn in place at this time [s], then forward again")
+parser.add_argument("--turn_wz", type=float, default=0.3)
+parser.add_argument("--turn_secs", type=float, default=3.0)
 parser.add_argument("--frames", default="", help="comma-separated times [s]: also save PNG stills next to --out")
 AppLauncher.add_app_launcher_args(parser)
 args, _ = parser.parse_known_args()
@@ -115,7 +121,7 @@ else:
     c.heading_control_stiffness = args.heading_k
     c.ranges.heading = (0.0, 0.0)
     c.ranges.ang_vel_z = (-0.5, 0.5)
-cfg.events.reset_base.params["pose_range"] = {"x": (0.0, 0.0), "y": (0.0, 0.0), "yaw": (0.0, 0.0)}
+cfg.events.reset_base.params["pose_range"] = {"x": (args.x0, args.x0), "y": (0.0, 0.0), "yaw": (0.0, 0.0)}
 # One robot: shrink the PhysX GPU buffers (sized for 2048 by default), as record_stairs.py does.
 p = cfg.sim.physx
 p.gpu_max_rigid_contact_count = 2 ** 18
@@ -194,6 +200,15 @@ end_t = None
 with torch.inference_mode():
     for k in range(int(args.secs / env_u.step_dt)):
         t = k * env_u.step_dt
+        CMD = env_u.command_manager.get_term("base_velocity")
+        if args.back_at is not None and t >= args.back_at:
+            CMD.vel_command_b[:, 0], CMD.vel_command_b[:, 1] = -args.back_v, 0.0
+        if args.turn_at is not None and args.turn_at <= t < args.turn_at + args.turn_secs:
+            CMD.is_heading_env[:] = False
+            CMD.vel_command_b[:, :2], CMD.vel_command_b[:, 2] = 0.0, args.turn_wz
+        elif args.turn_at is not None and t >= args.turn_at + args.turn_secs:
+            CMD.is_heading_env[:] = not args.no_heading_hold
+            CMD.vel_command_b[:, 0] = args.speed
         obs, _, term, trunc, _ = env.step(policy(obs))
         obs = obs["policy"]
         if bool(term[0] | trunc[0]):
@@ -223,7 +238,7 @@ with torch.inference_mode():
             import imageio.v2 as iio  # noqa: E402
             iio.imwrite(f"{os.path.splitext(args.out)[0]}_t{FRAMES.pop(0):04.1f}.png", frame[..., :3])
         end_t = t
-        if (cross_t is not None and t > cross_t + 1.5) or (fell_t is not None and t > fell_t + 2.0):
+        if args.back_at is None and (cross_t is not None and t > cross_t + 1.5) or (fell_t is not None and t > fell_t + 2.0):
             break
 writer.stdin.close()
 writer.wait()

@@ -47,6 +47,7 @@ from .walk_v3 import RspStairsV3VEnvCfg, _f
 
 CMD = {"command_name": "base_velocity"}
 SET_KINDS = ("set", "wide")
+PLAN_DRAW, PLAN_BACK, PLAN_TURN, PLAN_AFTER_TURN, PLAN_DONE = 0, 1, 2, 3, 4   # MixedVelocityCommand._set_plan
 
 
 def mixed_terrain(mix: str | None = None, rows: int = 10, cols: int = 20) -> TerrainGeneratorCfg:
@@ -101,11 +102,12 @@ class MixedVelocityCommand(mdp_v1.CenterlineVelocityCommand):
         col_flat = torch.tensor([k == "flat" for k in kinds], device=self.device)
         self.is_set_env = col_set[ter.terrain_types]
         self.is_flat_env = col_flat[ter.terrain_types]
-        self.back_next = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
+        self.plan = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)   # _set_plan
 
     def reset(self, env_ids: Sequence[int] | None = None):
-        # a robot that ended its episode before its backward switch must not start the next one backward
-        self.back_next[slice(None) if env_ids is None else env_ids] = False
+        # every episode draws its own plan; a robot that ended its episode before a planned switch
+        # must not start the next one with it
+        self.plan[slice(None) if env_ids is None else env_ids] = PLAN_DRAW
         return super().reset(env_ids)
 
     def _resample_command(self, env_ids: Sequence[int]):
@@ -140,34 +142,57 @@ class MixedVelocityCommand(mdp_v1.CenterlineVelocityCommand):
                 v[:, 2] = torch.where(m == 3, u(0.2, c.flat_wz[1]) * sgn(), v[:, 2])
                 self.vel_command_b[flat] = v
                 self.is_standing_env[flat] = m == 5
-        if c.set_back > 0.0:
-            self._set_back(ids[~self.is_flat_env[ids]])
+        if c.set_back > 0.0 or c.set_turn > 0.0:
+            self._set_plan(ids[~self.is_flat_env[ids]])
 
-    def _set_back(self, ids: torch.Tensor):
-        """12/13 (user: the stair gait does not walk backward on the robot; "후진도 학습시켜봐"): on the
-        stair set and the rough columns the command is forward for the whole episode, so backward was
-        only ever learned on flat ground. A share set_back of them walks forward for set_back_after
-        seconds (partway up the set), then backward for the rest of the episode, still holding the
-        heading up the set: backing down the steps. No centre-line pursuit while backing (it assumes
-        forward motion); the lateral offset penalty and off_course still apply."""
+    def _set_plan(self, ids: torch.Tensor):
+        """12/13: on the stair set and the rough columns the command was forward with a heading hold for
+        the whole episode, so walking backward and turning were only ever learned on flat ground. The
+        stair gait did not walk backward on the robot (user: "후진도 학습시켜봐", then "후진도 가능하게 하고
+        좌우 회전도 가능해야해"). Each episode on those columns draws a plan:
+          set_back   walk forward for set_back_after s (partway up the set), then backward for the rest
+                     of the episode, still facing up the set: backing down the steps
+          set_turn   walk forward for set_back_after s, turn on the spot at +-set_turn_wz for
+                     set_turn_s s, then forward again with the heading hold, which turns the robot
+                     back to facing up the set
+          otherwise  forward for the whole episode, as before
+        No centre-line pursuit while backing or turning (it assumes forward motion); the lateral offset
+        penalty and off_course still apply."""
         if not len(ids):
             return
         c = self.cfg
         u = lambda n, lo, hi: torch.empty(n, device=self.device).uniform_(lo, hi)  # noqa: E731
-        go = self.back_next[ids]
-        b = ids[go]
+        p = self.plan[ids]
+        b = ids[p == PLAN_BACK]
         if len(b):
             self.vel_command_b[b, 0] = u(len(b), *c.set_back_vx)
-            self.vel_command_b[b, 1] = 0.0
+            self.vel_command_b[b, 1:] = 0.0
             self.is_pursuit_env[b] = False
             self.is_standing_env[b] = False
-            self.back_next[b] = False
+            self.plan[b] = PLAN_DONE
             self.time_left[b] = 1.0e4                 # backward until the episode ends
-        f = ids[~go]
-        if len(f):
-            pick = torch.rand(len(f), device=self.device) < c.set_back
-            self.back_next[f] = pick
-            self.time_left[f[pick]] = u(int(pick.sum()), *c.set_back_after)
+        t = ids[p == PLAN_TURN]
+        if len(t):
+            sgn = torch.where(torch.rand(len(t), device=self.device) < 0.5, -1.0, 1.0)
+            self.vel_command_b[t, :2] = 0.0
+            self.vel_command_b[t, 2] = u(len(t), *c.set_turn_wz) * sgn
+            self.is_heading_env[t] = False             # the yaw rate itself is the command
+            self.is_pursuit_env[t] = False
+            self.is_standing_env[t] = False
+            self.plan[t] = PLAN_AFTER_TURN
+            self.time_left[t] = u(len(t), *c.set_turn_s)
+        a = ids[p == PLAN_AFTER_TURN]                 # the forward command drawn above, heading hold to +x
+        if len(a):
+            self.plan[a] = PLAN_DONE
+            self.time_left[a] = 1.0e4
+        d = ids[p == PLAN_DRAW]
+        if len(d):
+            r = torch.rand(len(d), device=self.device)
+            back = r < c.set_back
+            turn = ~back & (r < c.set_back + c.set_turn)
+            self.plan[d] = torch.where(back, PLAN_BACK, torch.where(turn, PLAN_TURN, PLAN_DONE))
+            ev = d[back | turn]
+            self.time_left[ev] = u(len(ev), *c.set_back_after)
 
 
 @configclass
@@ -182,10 +207,14 @@ class MixedVelocityCommandCfg(mdp_v1.CenterlineVelocityCommandCfg):
     # shares of forward, backward, sideways, turn, mixed, stand on flat columns; None = uniform draw (v4)
     flat_modes: tuple | None = None
     # share of stair-set and rough-column episodes that turn to backward after set_back_after seconds
-    # (_set_back); 0 = forward only, as every run before 12/13
+    # (_set_plan); 0 = forward only, as every run before 12/13
     set_back: float = 0.0
     set_back_vx: tuple[float, float] = (-0.10, -0.04)
-    set_back_after: tuple[float, float] = (8.0, 25.0)
+    set_back_after: tuple[float, float] = (8.0, 25.0)   # forward time before a backward or turn plan
+    # share that turns on the spot partway (_set_plan); 0 = no turning on those columns, as before 12/13
+    set_turn: float = 0.0
+    set_turn_wz: tuple[float, float] = (0.15, 0.40)     # |yaw rate| [rad/s]
+    set_turn_s: tuple[float, float] = (2.0, 4.0)
 
 
 def _on_set(env, command_name: str) -> torch.Tensor:

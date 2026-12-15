@@ -55,6 +55,15 @@ parser.add_argument("--task", default="Rsp-Mixed-v4-Play")
 parser.add_argument("--seed", type=int, default=7)
 parser.add_argument("--yaw0", type=float, default=0.0, help="start heading drawn from +-yaw0 [rad]")
 parser.add_argument("--y0", type=float, default=0.06, help="start sideways offset drawn from +-y0 [m]")
+parser.add_argument("--x0", default="-0.1,0.1", help="start forward offset range lo,hi [m] (+ = nearer the first riser); "
+                    "r1h trained -0.35,0.18")
+parser.add_argument("--then", default="", choices=["", "back", "turn"],
+                    help="12/14: after walking forward for a random --then_at seconds, back = walk backward at --then_v "
+                         "for --then_secs (heading hold kept); turn = turn in place at +-then_v rad/s for --then_secs, "
+                         "then the heading hold turns back to +x and the walk goes on. Prints a THEN line per row.")
+parser.add_argument("--then_at", default="6,14", help="switch time range lo,hi [s]")
+parser.add_argument("--then_secs", type=float, default=15.0)
+parser.add_argument("--then_v", type=float, default=0.07)
 parser.add_argument("--no_heading_hold", action="store_true", help="yaw-rate command 0 (driven by hand)")
 AppLauncher.add_app_launcher_args(parser)
 args, _ = parser.parse_known_args()
@@ -160,7 +169,7 @@ c.pursuit_fraction = 0.0
 if hasattr(c, "free_vy"):
     c.free_vy = 0.0
     c.flat_vx, c.flat_vy, c.flat_wz, c.flat_standing = (args.speed, args.speed), (0.0, 0.0), (0.0, 0.0), 0.0
-cfg.events.reset_base.params["pose_range"] = {"x": (-0.1, 0.1), "y": (-args.y0, args.y0), "yaw": (-args.yaw0, args.yaw0)}
+cfg.events.reset_base.params["pose_range"] = {"x": tuple(float(v) for v in args.x0.split(",")), "y": (-args.y0, args.y0), "yaw": (-args.yaw0, args.yaw0)}
 cfg.scene.base_ground = ContactSensorCfg(prim_path="{ENV_REGEX_NS}/Robot/base_link", history_length=1,
                                          filter_prim_paths_expr=["/World/ground/terrain/mesh"])
 FAULTS = eval_faults.cfg_faults(cfg) + eval_faults.cfg_legs(cfg, eval_faults.terrain_prim(cfg))
@@ -214,11 +223,59 @@ foot_max, body_max, hit_t = z(), z(), z()
 BELLY = "belly_scanner" in env_u.scene.sensors.keys()     # RSP_CLEAR_SENSOR=1: body-to-terrain clearance (walk_v3.py)
 clr_min, clr_sum, clr_lt = z() + 1.0, z(), [z(), z(), z()]
 fell, ended, side, died = z(torch.bool), z(torch.bool), z(torch.bool), z(torch.bool)
+# riser bumps (12/14): a foot, shin or thigh pressing on a vertical face (horizontal force > 1 N and > 2 x vertical,
+# the test of riser_hit in walk_scratch.py); stall = while bumping the body keeps < half the commanded speed;
+# back = while bumping it moves backward. bump_n = separate bumps (rising edges) per robot.
+CF = env_u.scene.sensors["contact_forces"]
+LEG_IDS = CF.find_bodies("end_.*|tibla_.*|femur_.*")[0]
+dx0 = x0 - origin[:, 0]
+bump_t, stall_t, back_t, bump_n, bump_prev = z(), z(), z(), z(), z(torch.bool)
+# footing (12/14, user: missteps and slipping feet cost points): set only. landing = a foot's contact starts;
+# edge landing = it starts on the upper tread within 2 cm of a step edge (walk_scratch.edge_near); edge_s = foot-seconds in
+# contact on an edge; slide = mean horizontal speed of feet in contact [m/s]; slide_n = contact steps above
+# 5 cm/s; drop = a foot in contact sinks > 1.5 cm below where it landed (rolled off a nosing), once per contact.
+from rsp_rl.tasks.walk_scratch import edge_near, set_edge_x  # noqa: E402
+EDGES = torch.tensor(set_edge_x(tread=STEP_WIDTH, size=TERRAIN_SIZE), device="cuda:0")
+FT_IDS = CF.find_bodies("end_.*")[0]
+FT_R = [robot.body_names.index(CF.body_names[i]) for i in FT_IDS]
+NF = len(FT_IDS)
+ft_prev = torch.zeros(N, NF, dtype=torch.bool, device="cuda:0")
+ft_z0 = torch.zeros(N, NF, device="cuda:0")
+ft_dropped = torch.zeros(N, NF, dtype=torch.bool, device="cuda:0")
+land_n, eland_n, edge_t, slide_sum, slide_cnt, slide_n, drop_n = z(), z(), z(), z(), z(), z(), z()
 
 LEGS = eval_faults.LegStats(env_u)
+CMD = env_u.command_manager.get_term("base_velocity")
+if args.then:
+    a_, b_ = (float(v) for v in args.then_at.split(","))
+    t_sw = torch.empty(N, device="cuda:0").uniform_(a_, b_)
+    t_end = t_sw + args.then_secs
+    sgn = torch.where(torch.rand(N, device="cuda:0") < 0.5, -1.0, 1.0)
+    st = lambda: z(torch.bool)  # noqa: E731
+    in_ph, done_ph, fell_ph, died_ph = st(), st(), st(), st()   # reached the switch alive / finished the phase alive
+    x_sw, z_sw, yaw_sw, x_min, yaw_peak, bump_ph = z(), z(), z(), z(), z(), z()
 steps = int(SECS / env_u.step_dt)
 with torch.inference_mode():
     for k in range(steps):
+        if args.then:
+            t = k * env_u.step_dt
+            ph = (t >= t_sw) & (t < t_end) & ~ended
+            new = ph & ~in_ph
+            if new.any():                  # entering the phase: remember where
+                p_ = robot.data.body_pos_w[:, base]
+                x_sw = torch.where(new, p_[:, 0], x_sw)
+                z_sw = torch.where(new, p_[:, 2], z_sw)
+                x_min = torch.where(new, p_[:, 0], x_min)
+                yaw_sw = torch.where(new, robot.data.heading_w, yaw_sw)
+                in_ph |= new
+            if args.then == "back":
+                CMD.vel_command_b[ph, 0] = -args.then_v
+                CMD.vel_command_b[ph, 1] = 0.0
+            else:
+                CMD.is_heading_env[:] = ~ph
+                CMD.vel_command_b[ph, :2] = 0.0
+                CMD.vel_command_b[ph, 2] = sgn[ph] * args.then_v
+                CMD.vel_command_b[in_ph & ~ph, 0] = args.speed   # after the turn: forward again, heading hold to +x
         act = policy(obs)
         if os.environ.get("RSP_EVAL_ZERO"):      # tripod prior alone
             act = torch.zeros_like(act)
@@ -251,6 +308,34 @@ with torch.inference_mode():
             clr_sum += live.float() * c.clamp(max=0.2)
             for j, lim in enumerate((0.01, 0.02, 0.03)):
                 clr_lt[j] += (live & (c < lim)).float()
+        fl = CF.data.net_forces_w[:, LEG_IDS, :]
+        fxy, fzz = fl[..., :2].norm(dim=-1), fl[..., 2].abs()
+        bump = live & ((fxy > 1.0) & (fxy > 2.0 * fzz)).any(dim=1)
+        vx = robot.data.root_lin_vel_b[:, 0]
+        bump_t += bump.float()
+        stall_t += (bump & (vx < 0.5 * args.speed)).float()
+        back_t += (bump & (vx < 0.0)).float()
+        bump_n += (bump & ~bump_prev).float()
+        bump_prev = bump
+        tf = CF.data.net_forces_w[:, FT_IDS, :].norm(dim=-1) > 1.0
+        fp = robot.data.body_pos_w[:, FT_R, :]
+        fx = fp[..., 0] - origin[:, None, 0]
+        on_e = edge_near(fx, EDGES.tolist(), 0.02)
+        new_t = tf & ~ft_prev
+        lv = live.unsqueeze(1)
+        land_n += (new_t & lv).float().sum(1)
+        eland_n += (new_t & on_e & lv).float().sum(1)
+        edge_t += (tf & on_e & lv).float().sum(1)
+        fv = robot.data.body_lin_vel_w[:, FT_R, :2].norm(dim=-1)
+        slide_sum += (fv * (tf & lv).float()).sum(1)
+        slide_cnt += (tf & lv).float().sum(1)
+        slide_n += ((fv > 0.05) & tf & lv).float().sum(1)
+        ft_z0 = torch.where(new_t, fp[..., 2], ft_z0)
+        ft_dropped &= tf
+        dr = tf & ~new_t & ~ft_dropped & (fp[..., 2] < ft_z0 - 0.015) & lv
+        drop_n += dr.float().sum(1)
+        ft_dropped |= dr
+        ft_prev = tf
         if K == "set":
             side |= live & (lat > WIDTH / 2) & (fwd < NEED)
         # stop measuring once the distance is done: past it the robot walks into the next tile
@@ -263,7 +348,21 @@ with torch.inference_mode():
         dy_end = torch.where(keep, pos[:, 1] - y0, dy_end)
         dyaw = robot.data.heading_w - yaw_start
         dyaw_end = torch.where(keep, torch.atan2(torch.sin(dyaw), torch.cos(dyaw)), dyaw_end)
-        ended |= term | trunc | (fwd >= NEED)
+        if args.then:
+            ph = in_ph & ~done_ph & (k * env_u.step_dt < t_end)
+            x_min = torch.where(ph & live, torch.minimum(x_min, pos[:, 0]), x_min)
+            dy_ = torch.atan2(torch.sin(robot.data.heading_w - yaw_sw), torch.cos(robot.data.heading_w - yaw_sw))
+            yaw_peak = torch.where(ph & live, torch.maximum(yaw_peak, dy_ * sgn), yaw_peak)
+            fell_ph |= ph & live & (ground.data.force_matrix_w[:, 0, 0, :].norm(dim=-1) > 1.0)
+            died_ph |= ph & live & term
+            bump_ph += (ph & bump).float()
+            done_ph |= in_ph & live & (k * env_u.step_dt >= t_end)
+            if args.then == "back":        # the backward phase is the test: no NEED cut-off before it ends
+                ended |= term | trunc | ((fwd >= NEED) & ~in_ph)
+            else:
+                ended |= term | trunc | (fwd >= NEED)
+        else:
+            ended |= term | trunc | (fwd >= NEED)
 
 if FLIGHT:                                   # per flight: which ones fail, and how (terminated or out of time)
     for c in range(len(GOAL)):
@@ -299,6 +398,34 @@ for i in range(args.rows):
           f"dy_mean_mm={dy_m.mean().item() * 1000:+.0f} dy_std_mm={dy_m.std().item() * 1000:.0f} "
           f"yaw_mean_deg={math.degrees(dw_m.mean().item()):+.1f} yaw_std_deg={math.degrees(dw_m.std().item()):.1f} "
           f"left_share={(dy_m > 0).float().mean().item():.2f} x_end_m={f(x_end):.2f} n={int(m.sum())}")
+    dt = env_u.step_dt
+    if args.then:
+        mi = m & in_ph
+        g_ = lambda t: t[mi].float().mean().item() if mi.any() else float("nan")  # noqa: E731
+        ok_ph = in_ph & ~fell_ph & ~died_ph & (done_ph | (args.then == "turn"))
+        if args.then == "back":
+            back_m = (x_sw - x_min)
+            ok_ph = ok_ph & (back_m >= 0.5 * args.then_v * args.then_secs)
+            extra = f"back_m={g_(back_m):.2f} want_m={args.then_v * args.then_secs:.2f}"
+        else:
+            extra = (f"turn_deg={math.degrees(g_(yaw_peak)):.0f} want_deg={math.degrees(args.then_v * args.then_secs):.0f} "
+                     f"then_pass={(m & ok & in_ph).float().sum().item() / max(int(mi.sum()), 1):.3f}")
+        print(f"THEN {args.then} kind={K} value={val:.4f} n_in={int(mi.sum())} ok={g_(ok_ph):.3f} fell={g_(fell_ph):.3f} "
+              f"died={g_(died_ph):.3f} finished={g_(done_ph):.3f} bump_s={g_(bump_ph) * dt:.2f} {extra}")
+    if K == "set":
+        print(f"FOOT kind={K} value={val:.4f} landings={f(land_n):.0f} edge_land_share={f(eland_n) / max(f(land_n), 1e-6):.3f} "
+              f"edge_lands={f(eland_n):.1f} edge_s={f(edge_t) * dt:.2f} slide_mps={f(slide_sum) / max(f(slide_cnt), 1e-6):.4f} "
+              f"slide_share={f(slide_n) / max(f(slide_cnt), 1e-6):.4f} drops={f(drop_n):.2f}")
+    bins = [(-9.0, -0.15, "far"), (-0.15, 0.05, "mid"), (0.05, 9.0, "near")]
+    parts = []
+    for lo_, hi_, nm in bins:
+        mb = m & (dx0 >= lo_) & (dx0 < hi_)
+        if mb.any():
+            parts.append(f"{nm}:n={int(mb.sum())},pass={(ok[mb]).float().mean().item():.3f},"
+                         f"bump_s={(bump_t[mb] * dt).mean().item():.2f},bumps={bump_n[mb].mean().item():.1f}")
+    print(f"BUMP kind={K} value={val:.4f} bump_share={f(bump_t / tl):.4f} stall_share={f(stall_t / tl):.4f} "
+          f"back_share={f(back_t / tl):.4f} bump_s={f(bump_t * dt):.2f} stall_s={f(stall_t * dt):.2f} "
+          f"bumps={f(bump_n):.1f} dx0=[{dx0[m].min().item():+.2f}..{dx0[m].max().item():+.2f}] " + " ".join(parts))
     if BELLY:
         print(f"CLEAR kind={K} value={val:.4f} clear_mean_m={f(clr_sum / tl):.3f} clear_min_m={f(clr_min):.3f} "
               f"share_lt1cm={f(clr_lt[0] / tl):.3f} share_lt2cm={f(clr_lt[1] / tl):.3f} share_lt3cm={f(clr_lt[2] / tl):.3f} "

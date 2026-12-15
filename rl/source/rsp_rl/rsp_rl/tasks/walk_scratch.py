@@ -203,6 +203,74 @@ class air_lift(ManagerTermBase):
         return (lift * speed * ~touch).sum(dim=1) / 6 * _moving(env)
 
 
+def riser_hit(env, sensor_cfg: SceneEntityCfg, ratio: float = 2.0, min_force: float = 1.0, push: float = 2.0,
+              command_name: str = "base_velocity") -> torch.Tensor:
+    """12/13 (user: the stair gait bumps into the steps; pay more when a leg meets a riser and the body is
+    not pushed back). Negative weight. 1 while any listed body (feet, shins, thighs) presses on a
+    vertical face, i.e. its horizontal contact force is above min_force and above ratio x its vertical
+    force (outside any friction cone, so a foot pushing on a tread does not count), times
+    1 + push x the share of the commanded speed lost (0 when the body keeps its speed, 1 when it
+    stops, up to 2 when it is pushed backward). So: no contact > contact without losing speed >
+    contact and pushed back. off_feet_support counts only upward forces, so a shin against a riser
+    was not penalised before."""
+    f = env.scene.sensors[sensor_cfg.name].data.net_forces_w[:, sensor_cfg.body_ids, :]
+    fxy, fz = f[..., :2].norm(dim=-1), f[..., 2].abs()
+    hit = ((fxy > min_force) & (fxy > ratio * fz)).any(dim=1)
+    c = env.command_manager.get_command(command_name)[:, :2]
+    speed = c.norm(dim=1)
+    along = (env.scene["robot"].data.root_lin_vel_b[:, :2] * c).sum(dim=1) / speed.clamp(min=1e-6)
+    lost = ((speed - along) / speed.clamp(min=1e-6)).clamp(0.0, 2.0) * (speed > MOVE)
+    return hit.float() * (1.0 + push * lost)
+
+
+def set_edge_x(tread: float = 0.30, landing: float = 0.60, layers: int = 4, size: float = 4.0) -> list[float]:
+    """x of the stair-set step edges relative to the tile origin (third_party rospider_rl.terrains.
+    rospider_set_stairs: a pyramid of `layers` boxes in the middle of the tile, the start
+    (size - total) / 4 before its foot). Defaults: up 0.4 0.7 1.0 1.3, down 1.9 2.2 2.5 2.8."""
+    total = landing + 2.0 * tread * (layers - 1)
+    c = (size - total) / 4.0 + total / 2.0
+    half = [landing / 2.0 + tread * i for i in range(layers)]
+    return sorted([c - h for h in half] + [c + h for h in half])
+
+
+def edge_near(x: torch.Tensor, edges, band: float) -> torch.Tensor:
+    """x relative to the tile origin, any shape. True on the upper tread within band of a set edge."""
+    e = torch.tensor(edges, device=x.device, dtype=x.dtype)
+    side = torch.ones_like(e)
+    side[len(edges) // 2:] = -1.0                 # down edges: the upper tread is before the edge
+    d = (x.unsqueeze(-1) - e) * side
+    return ((d > -0.005) & (d < band)).any(dim=-1)
+
+
+def foot_on_edge(env, sensor_cfg: SceneEntityCfg, asset_cfg: SceneEntityCfg, band: float = 0.02,
+                 half_width: float = 1.0, edges: tuple = (), command_name: str = "base_velocity") -> torch.Tensor:
+    """12/14 (user: a foot that misses its step or slips is what costs points on the stairs). Negative
+    weight. On the stair-set columns only: the number of feet in contact (force > 1 N) whose centre is
+    on the upper tread within `band` of its edge (or up to 5 mm past it), i.e. standing on the nosing
+    or half off it, where a foot rolls off. A foot at the bottom of a riser does not count. The set's
+    edges are fixed in x (set_edge_x: the first half go up, the second half go down), so this needs
+    no height scan. First measured on r1h (12/14): 13.7 % of landings on 56 mm within 2.5 cm of an
+    edge on either side, the share a random placement gives."""
+    cmd = env.command_manager.get_term(command_name)
+    on_set = getattr(cmd, "is_set_env", None)
+    if on_set is None or not on_set.any():
+        return torch.zeros(env.num_envs, device=env.device)
+    f = env.scene.sensors[sensor_cfg.name].data.net_forces_w[:, sensor_cfg.body_ids, :]
+    touch = f.norm(dim=-1) > 1.0
+    p = env.scene[asset_cfg.name].data.body_pos_w[:, asset_cfg.body_ids, :2] - env.scene.env_origins[:, None, :2]
+    near = edge_near(p[..., 0], edges, band) & (p[..., 1].abs() < half_width)
+    return (near & touch).float().sum(dim=1) * on_set.float()
+
+
+def foot_slide(env, sensor_cfg: SceneEntityCfg, asset_cfg: SceneEntityCfg, min_force: float = 1.0) -> torch.Tensor:
+    """12/14: sum over feet in contact of their horizontal speed [m/s] (a foot that slides on a tread
+    or along a nosing). Negative weight. clock_feet's stance_speed punishes foot speed in the clock's
+    stance phase, not on actual contact."""
+    f = env.scene.sensors[sensor_cfg.name].data.net_forces_w[:, sensor_cfg.body_ids, :]
+    v = env.scene[asset_cfg.name].data.body_lin_vel_w[:, asset_cfg.body_ids, :2].norm(dim=-1)
+    return (v * (f.norm(dim=-1) > min_force).float()).sum(dim=1)
+
+
 def stance_long(env, sensor_cfg: SceneEntityCfg, after: float, span: float,
                 command_name: str = "base_velocity") -> torch.Tensor:
     """Mean over feet of (contact time - after) / span, clipped to 0..1, while a motion is commanded."""
@@ -511,6 +579,24 @@ class RspScratchMixedV1EnvCfg(RspMixedV5EnvCfg):
         _robust_events(self)
         old, r = self.rewards, RewardsCfg()
         r.swing_height.params.update(height=_f("RSP_SCR_CLEAR", 0.06), scale=0.02, at_least=True)
+        r.swing_height.weight = _f("RSP_SCR_CLEAR_W", r.swing_height.weight)   # 12/13 r1h: lift higher
+        w = _f("RSP_HIT_W", 0.0)                                                # 12/13 r1h: riser_hit
+        if w != 0.0:
+            r.riser_hit = RewTerm(func=riser_hit, weight=w, params={
+                "sensor_cfg": SceneEntityCfg("contact_forces", body_names="end_.*|tibla_.*|femur_.*"),
+                "push": _f("RSP_HIT_PUSH", 2.0)})
+        w = _f("RSP_EDGE_W", 0.0)                                               # 12/14: foot_on_edge
+        if w != 0.0:
+            from rospider_rl.terrains import STEP_WIDTH, TERRAIN_SIZE
+            r.foot_on_edge = RewTerm(func=foot_on_edge, weight=w, params={
+                "sensor_cfg": SceneEntityCfg("contact_forces", body_names=FEET),
+                "asset_cfg": SceneEntityCfg("robot", body_names=FEET), "band": _f("RSP_EDGE_BAND", 0.02),
+                "edges": tuple(set_edge_x(tread=STEP_WIDTH, size=TERRAIN_SIZE))})
+        w = _f("RSP_SLIDE_W", 0.0)                                              # 12/14: foot_slide
+        if w != 0.0:
+            r.foot_slide = RewTerm(func=foot_slide, weight=w, params={
+                "sensor_cfg": SceneEntityCfg("contact_forces", body_names=FEET),
+                "asset_cfg": SceneEntityCfg("robot", body_names=FEET)})
         r.flat_orientation.weight = -1.0
         r.stand_pose.weight = _f("RSP_STAND_W", -2.0)
         r.lateral_offset, r.lateral_speed = old.lateral_offset, old.lateral_speed
@@ -518,6 +604,12 @@ class RspScratchMixedV1EnvCfg(RspMixedV5EnvCfg):
             r.body_contact = old.body_contact
         self.rewards = r
         self.terminations.base_too_low = None
+        if os.environ.get("RSP_START_X"):
+            # 12/13 r1h: start distance to the first riser. The set's start is 0.40 m before it and the
+            # front feet are 0.19 m ahead of base_link, so the old +-0.25 put the front feet up to 4 cm
+            # into the first step; -0.35,0.18 = base 0.22-0.75 m, front feet 0.03-0.56 m before it.
+            self.events.reset_base.params["pose_range"] = {
+                **self.events.reset_base.params["pose_range"], "x": _range("RSP_START_X", "-0.25,0.25")}
 
 
 @configclass
