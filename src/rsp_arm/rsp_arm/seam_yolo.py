@@ -35,10 +35,19 @@ class Keypoints:
 class SeamYolo:
     """A YOLO pose model (one class) exported to ONNX (ultralytics `export(format="onnx")`)."""
 
-    def __init__(self, path: str, conf: float = 0.5, imgsz: int = 640):
+    def __init__(self, path: str, conf: float = 0.5, imgsz: int = 640, trt_cache: str | None = None):
+        """trt_cache: a folder for TensorRT engines; when set and onnxruntime has TensorRT (the Jetson host's
+        onnxruntime 1.22 does, our container's CPU build does not), the model runs in TensorRT FP16. The first
+        start builds the engine (minutes); later starts load it from that folder."""
         import onnxruntime as ort
-        self.sess = ort.InferenceSession(path, providers=[p for p in ("CUDAExecutionProvider", "CPUExecutionProvider")
-                                                          if p in ort.get_available_providers()])
+        avail = ort.get_available_providers()
+        prov: list = []
+        if trt_cache and "TensorrtExecutionProvider" in avail:
+            prov.append(("TensorrtExecutionProvider", {"trt_fp16_enable": True, "trt_engine_cache_enable": True,
+                                                       "trt_engine_cache_path": trt_cache}))
+        prov += [p for p in ("CUDAExecutionProvider", "CPUExecutionProvider") if p in avail]
+        self.sess = ort.InferenceSession(path, providers=prov)
+        self.provider = self.sess.get_providers()[0]
         self.inp = self.sess.get_inputs()[0].name
         self.conf, self.imgsz = conf, imgsz
 

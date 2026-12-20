@@ -2,9 +2,9 @@
 """Live view of the seam pose model on the arm camera: the colour picture with the YOLO keypoints and line drawn
 on it, served as an MJPEG page at http://<jetson>:8090 (any browser). Reads the camera only; moves nothing.
 
-Runs inside the `rsp` container (tools/jetson/seam_view.sh copies it in with src/rsp_arm and the model).
-The model runs on the CPU (onnxruntime in the image): about 0.6 s a picture on the Orin, so the line updates
-about twice a second while the picture under it is the newest one.
+Runs inside the `rsp` container or on the Jetson host (tools/jetson/seam_view.sh start / host).
+In the container the model runs on the CPU (about 0.6 s a picture); on the host with --trt, in TensorRT FP16
+(about 25 ms). The line updates as fast as the model runs while the picture under it is the newest one.
 """
 from __future__ import annotations
 
@@ -31,9 +31,12 @@ def main():
     ap.add_argument("--model", default="/tmp/seamview/seam.onnx")
     ap.add_argument("--conf", type=float, default=0.3)
     ap.add_argument("--port", type=int, default=8090)
+    ap.add_argument("--trt", default="", help="TensorRT engine cache folder (TensorRT FP16 if onnxruntime has it)")
     a = ap.parse_args()
 
-    yolo = SeamYolo(a.model, conf=a.conf)
+    yolo = SeamYolo(a.model, conf=a.conf, trt_cache=a.trt or None)
+    print(f"model {a.model} on {yolo.provider}", flush=True)
+    yolo(np.zeros((480, 640, 3), np.uint8))          # builds or loads the TensorRT engine before the page opens
     rclpy.init()
     node = rclpy.create_node("seam_view")
     st = {"img": None, "kp": None, "t_kp": 0.0, "ms": 0, "jpg": None}
@@ -69,7 +72,8 @@ def main():
                 time.sleep(0.1)
                 continue
             out = img.copy()
-            draw_seam(out, r if (r is not None and age < 2.0) else None, f"{ms} ms")
+            eng = "TRT" if yolo.provider.startswith("Tensorrt") else yolo.provider[:3]
+            draw_seam(out, r if (r is not None and age < 2.0) else None, f"{ms} ms {eng}")
             ok, jpg = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, 80])
             if ok:
                 with lock:

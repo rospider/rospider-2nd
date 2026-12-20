@@ -931,6 +931,10 @@ r1n(블라인드 계단 정책, 걷기 모델 2, 같은 조건)은 롤 1.3~3.6°
 
 **다음:** jigseam3를 화면과 추종에 씁니다. 조준할 때 작은 오차는 두고 일관될 때만 고치는 식으로 흔들림을 줄입니다.
 
+**12/20 17:53 — YOLO를 TensorRT로 (화면용).** 우리 컨테이너의 onnxruntime은 CPU용이라 한 장에 약 0.6 s였습니다. Jetson 본체(JetPack R36.4)에는 TensorRT 10.7과 TensorRT를 쓰는 onnxruntime 1.22가 있어, 화면(`tools/jetson/seam_view.sh host`)을 본체에서 띄우고 `SeamYolo(trt_cache=...)`로 TensorRT FP16을 씁니다.
+- jigseam3 한 장 **24 ms**(전처리·후처리 포함, 약 25배 빠름). 엔진은 처음 한 번 약 9분 걸려 만들어 `~/rsp_ws/seamview/trt`에 저장하고, 다음부터 불러옵니다(모델 파일이 바뀌면 새로 만듭니다).
+- 본체에서 돌리면 컨테이너와 `/dev/rrc`가 필요 없고 카메라(`run.sh sensors`)만 있으면 됩니다. 용접 추종(`weld_follow`)은 아직 컨테이너 안 CPU 그대로입니다.
+
 ## 9. 음성
 
 - **입력:** 6마이크를 USB 마이크로만 씁니다. 내장 인식은 중국어·영어만 문서에 있습니다.
