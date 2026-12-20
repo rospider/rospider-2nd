@@ -102,6 +102,7 @@ function render() {
     $("batt-s").textContent = `${b.v.toFixed(1)} V` + (c !== "ok" ? " · 충전 필요" : "");
     $("c-batt").className = "seg " + (c === "ok" ? "" : c);
   } else { $("batt").textContent = "—"; $("batt-s").textContent = "값 없음"; $("bat-i").style.width = "0"; $("c-batt").className = "seg warn"; }
+  renderSeam();
   const c = S.ctl || { mode: "unknown", can: {} };
   $("pose").textContent = MODE[c.mode] || c.mode;
   $("pose-s").textContent = isWalking() ? `· ${S.source === "teleop" ? "사람 조종" : S.source === "nav" ? "자율 주행" : "명령 대기"}` : "· 보행 꺼짐";
@@ -586,6 +587,37 @@ $("estop").onclick = async () => {
     if (await ask({ title: "비상 정지를 해제할까요?", body: "해제하면 다시 조종 명령이 나갑니다.\n로봇 주변에 사람이 없는지 확인하세요.",
                     ok: "해제", level: "bad", iconName: "octagon-x" })) estop(false);
   } else estop(true);
+};
+
+// ================================================================== seam detection (12/20)
+// S.seam is the TensorRT seam viewer's state (null: not running). While it is on, /camera.jpg is the drawn picture.
+// The weld program turns it on by itself; the button is the manual switch (it cannot turn the weld's off).
+let seamWas = null;
+function renderSeam() {
+  const b = $("t-seam"), z = S.seam;
+  b.hidden = false;
+  b.disabled = !z;
+  b.setAttribute("aria-pressed", z && z.on ? "true" : "false");
+  b.title = !z ? "용접선 검출기 꺼짐 (Jetson에서 seam_view.sh host)"
+    : z.weld ? "용접 중: 용접선 검출 자동으로 켜짐"
+    : z.manual ? `용접선 검출 켜짐${z.ms != null ? ` · ${z.ms} ms` : ""} · 누르면 끄기` : "용접선 검출 켜기";
+  const now = z ? (z.weld ? "weld" : z.on ? "manual" : "off") : null;
+  if (seamWas !== null && now === "weld" && seamWas !== "weld") toast("용접 시작: 용접선 검출 켜짐", "info");
+  if (seamWas === "weld" && now === "off") toast("용접 끝: 용접선 검출 꺼짐", "info");
+  seamWas = now;
+}
+$("t-seam").onclick = async () => {
+  if (!S || !S.seam) return;
+  const on = !S.seam.manual;
+  if (!on && S.seam.weld) { toast("용접 중에는 용접 프로그램이 검출을 켜 둡니다", "warn"); return; }
+  try {
+    const r = await fetch("/seam", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on }) });
+    const j = await r.json();
+    if (!j.ok) { toast(`안 됨: ${j.why}`, "warn", 5000); return; }
+    S.seam = j.seam; renderSeam();
+    toast(on ? "용접선 검출 켜짐: 팔 카메라 화면에 표시" : "용접선 검출 꺼짐", on ? "ok" : "info");
+    if (on && main !== "cam") setMain("cam");
+  } catch (e) { toast("로봇에 보내지 못했습니다. 연결을 확인하세요.", "bad", 6000); }
 };
 
 // ================================================================== tools: fullscreen, snapshot, help

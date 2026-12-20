@@ -19,6 +19,9 @@ tools/jetson/weld_follow.sh, which copies this file, src/rsp_arm and the URDF in
 saved frame (tools/jetson/frame_grab.py output) with no ROS at all.
 
 Every step is one JSON line on stdout. Ctrl+C: laser off, the arm holds where it is.
+Seam view (12/20): while this runs, the TensorRT seam viewer (tools/jetson/seam_view.py, on the Jetson host at
+--seam_url) is switched on, so the dashboard's arm camera shows the detected seam; off at the end (it also goes
+off by itself 10 s after the last keep-alive if this is killed). No viewer there: nothing happens.
 Guards: arm servo temperatures are read before the aim and after the pass (stop above --temp_max); the laser
 is switched off in every exit path; nothing goes out before our board driver subscribes to /servo_controller
 (12/17: a rosbag recorder subscribed first and the first command was lost).
@@ -91,6 +94,8 @@ def parse():
     ap.add_argument("--laser_on", type=int, default=25)
     ap.add_argument("--laser_off", type=int, default=60)
     ap.add_argument("--plan_only", action="store_true")
+    ap.add_argument("--seam_url", default="http://127.0.0.1:8090/seam",
+                    help="the seam viewer's switch, on while this runs (empty: leave it alone)")
     ap.add_argument("--replay", default="", help="PC: a frame_grab npz; detect and plan only, no ROS")
     return ap.parse_args()
 
@@ -260,6 +265,43 @@ class RosIO:
         return {i: int(s.temperature[0]) for i, s in zip(ids, f.result().state) if len(s.temperature)}
 
 
+class SeamSwitch:
+    """The seam viewer's "weld" switch (tools/jetson/seam_view.py): on, kept on every 3 s, off. Errors only
+    mean there is no viewer; they never stop the weld."""
+
+    def __init__(self, url: str):
+        import threading
+        self.url, self.on = url, False
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self._keep, daemon=True)
+
+    def _post(self, on: bool) -> bool:
+        import urllib.request
+        try:
+            req = urllib.request.Request(self.url, data=json.dumps({"src": "weld", "on": on}).encode(),
+                                         headers={"Content-Type": "application/json"})
+            urllib.request.urlopen(req, timeout=0.5).read()
+            return True
+        except Exception:                                         # noqa: BLE001
+            return False
+
+    def _keep(self):
+        while not self.stop.wait(3.0):
+            self._post(True)
+
+    def start(self):
+        if self.url:
+            self.on = self._post(True)
+            out(step="seam_view", on=self.on, url=self.url)
+            if self.on:
+                self.thread.start()
+
+    def end(self):
+        if self.on:
+            self.stop.set()
+            self._post(False)
+
+
 def main():
     args = parse()
     servos = Servos(args.servos)
@@ -290,6 +332,8 @@ def main():
 
     io = RosIO()
     out(step="ready", subscribers=io.ready())
+    seam_view = SeamSwitch(args.seam_url)
+    seam_view.start()
     laser = {"on": False}
 
     def set_laser(on):
@@ -513,6 +557,7 @@ def main():
                 set_laser(False)
             except Exception:                                    # noqa: BLE001
                 pass
+        seam_view.end()
 
 
 if __name__ == "__main__":

@@ -130,6 +130,8 @@ body.estop #stage::after { opacity: 1; }
         color: var(--ink-2); transition: color var(--t-fast), background var(--t-fast), transform var(--t-fast); }
 .tool:hover { color: #fff; background: var(--sheen), rgba(30, 41, 59, .75); }
 .tool:active { transform: scale(.94); }
+.tool[aria-pressed="true"] { color: #fff; background: var(--acc); }
+.tool:disabled { opacity: .45; cursor: not-allowed; }
 
 /* banners (connection lost, emergency stop) and toasts */
 .banner { position: absolute; left: 50%; top: 5.6rem; transform: translateX(-50%); display: flex; align-items: center; gap: .85rem;

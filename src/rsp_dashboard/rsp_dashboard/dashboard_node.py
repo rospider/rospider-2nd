@@ -63,6 +63,12 @@ robot: /controller_manager/joint_states and arm/joint_targets, board.launch.py),
 [2.45, 2.45, 1.18, 1.18, 1.18]: the colour scale of the simulator's torque, the effort limits of the
 simulated actuators (rl/.../walk_asset.py EFFORT, site_robot.py ARM_EFFORT), camera_hz [8], camera_width [480],
 depth_topic [/depth_cam/depth/image_raw], depth_range [0.25, 3.0] m (the colour scale; the camera sees from 0.3 m).
+Seam detection (12/20, user: on the page, but only while welding; both automatic and by a button): seam_url
+[http://127.0.0.1:8090; "" off] is the TensorRT seam viewer on the Jetson host (tools/jetson/seam_view.py; the
+container shares the host's network). Its state is read every second into /state "seam" (null: no viewer). While
+it is on (the weld program switched it on, or the page's button), /camera.jpg is the viewer's picture with the seam,
+its start S and end E drawn; otherwise the plain camera. POST /seam {"on": bool} is the button (the viewer's
+"manual" switch); the weld program's switch is its own and the button does not turn it off.
 """
 from __future__ import annotations
 
@@ -71,6 +77,7 @@ import math
 import os
 import threading
 import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -134,6 +141,7 @@ class Dashboard(Node):
         p("gait_limits", [-0.10, 0.15, 0.08, 0.4])
         p("torque_topic", "/rsp/hw/torque")
         p("legs_armed", False)
+        p("seam_url", "http://127.0.0.1:8090")
         g = lambda n: self.get_parameter(n).value  # noqa: E731
         self.limits = [float(v) for v in g("limits")]
         self.cmd_timeout = float(g("cmd_timeout"))
@@ -236,6 +244,9 @@ class Dashboard(Node):
         self.mobile_html = mobile.read_text(encoding="utf-8") if mobile.exists() else None
         # 12/11: the demo page (the 12/09 glass-sidebar version) loads its font, icons, CSS and JS from web/assets/
         self.assets = _share("rsp_dashboard", "web", "assets")
+        self.seam_url, self.seam = str(g("seam_url")).rstrip("/"), None
+        if self.seam_url:
+            threading.Thread(target=self._seam_poll, daemon=True).start()
         self.server = ThreadingHTTPServer((g("bind"), int(g("port"))), self._handler())
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.note(f"dashboard on http://{g('bind')}:{g('port')} (commands -> {g('cmd_topic')})")
@@ -586,6 +597,52 @@ class Dashboard(Node):
         if u >= 1.0:
             self.note("기본자세 도착")
 
+    # ---- seam detection (the TensorRT seam viewer on the host, seam_url)
+    def _seam_call(self, path: str, body: dict | None = None, timeout: float = 0.5):
+        req = urllib.request.Request(self.seam_url + path, data=None if body is None else json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, r.read()
+
+    def _seam_poll(self):
+        was = None
+        while True:
+            try:
+                code, body = self._seam_call("/seam")
+                st = json.loads(body) if code == 200 else None
+            except Exception:                         # noqa: BLE001  (no viewer: null on the page)
+                st = None
+            on = bool(st and st.get("on"))
+            if was is not None and on != was:
+                why = "용접 중" if st and st.get("weld") else "버튼"
+                self.note(f"용접선 검출 {'켜짐 (' + why + ')' if on else '꺼짐'}")
+            was = on if st is not None else None
+            self.seam = st
+            time.sleep(1.0)
+
+    def seam_frame(self) -> bytes | None:
+        """The viewer's drawn picture while detection is on, else None (the plain camera then)."""
+        st = self.seam
+        if not (st and st.get("on")):
+            return None
+        try:
+            code, body = self._seam_call("/frame.jpg", timeout=0.3)
+            return body if code == 200 and body else None
+        except Exception:                             # noqa: BLE001
+            return None
+
+    def web_seam(self, on: bool):
+        if not self.seam_url:
+            return False, "검출기 주소(seam_url)가 비어 있음"
+        try:
+            code, body = self._seam_call("/seam", {"src": "manual", "on": on})
+        except Exception:                             # noqa: BLE001
+            return False, "검출기가 꺼져 있음 (tools/jetson/seam_view.sh host)"
+        if code != 200:
+            return False, f"검출기 응답 {code}"
+        self.seam = json.loads(body)
+        return True, None
+
     # ---- the page's view of the robot
     def snapshot(self) -> dict:
         now = time.monotonic()
@@ -609,7 +666,7 @@ class Dashboard(Node):
                     "estop": s["estop"], "cmd_sent": s["cmd_sent"], "joints": joints, "age": age,
                     "camera_age": None if self.jpeg is None else round(now - self.jpeg_t, 2),
                     "depth_age": None if self.djpeg is None else round(now - self.djpeg_t, 2),
-                    "depth": self.depth_stats, "depth_range": self.depth_range,
+                    "depth": self.depth_stats, "depth_range": self.depth_range, "seam": self.seam,
                     "limits": self.limits, "polling": self.srv_client is not None or now - self.hw_t < 5.0, "log": s["log"][-30:],
                     "ctl": {"mode": self.mode, "can": self.can(), "policy": self.policy_name, "armed": self.legs_armed,
                             "gait": "walk_gait" in self.mode_runner,
@@ -650,6 +707,8 @@ class Dashboard(Node):
                         self._send(404, b"not found", "text/plain")
                 elif self.path.startswith("/state"):
                     self._send(200, json.dumps(node.snapshot()).encode(), "application/json")
+                elif self.path.startswith("/camera.jpg") and (sj := node.seam_frame()) is not None:
+                    self._send(200, sj, "image/jpeg")         # detection on: the picture with the seam drawn
                 elif self.path.startswith("/camera.jpg") or self.path.startswith("/depth.jpg"):
                     with node.lock:
                         jpg = node.jpeg if self.path.startswith("/camera") else node.djpeg
@@ -676,6 +735,10 @@ class Dashboard(Node):
                 elif self.path == "/estop":
                     node.web_estop(bool(data.get("on", True)))
                     self._send(200, b'{"ok": true}', "application/json")
+                elif self.path == "/seam":
+                    ok, why = node.web_seam(bool(data.get("on", True)))
+                    self._send(200 if ok else 409, json.dumps({"ok": ok, "why": why, "seam": node.seam}).encode(),
+                               "application/json")
                 else:
                     self._send(404, b"not found", "text/plain")
 
