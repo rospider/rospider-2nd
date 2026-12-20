@@ -19,7 +19,7 @@ import rclpy
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
 
-from rsp_arm.seam_yolo import SeamYolo
+from rsp_arm.seam_yolo import SeamYolo, draw_seam
 
 PAGE = b"""<!doctype html><html><head><meta charset="utf-8"><title>seam view</title>
 <style>body{margin:0;background:#111;color:#ddd;font:14px sans-serif}img{display:block;margin:auto;max-width:100%;
@@ -69,16 +69,7 @@ def main():
                 time.sleep(0.1)
                 continue
             out = img.copy()
-            if r is not None and age < 2.0:
-                pts = r.xy.astype(np.int32)
-                cv2.polylines(out, [pts], False, (255, 0, 255), 2)
-                for (u, v), kc in zip(pts, r.kconf):
-                    cv2.circle(out, (int(u), int(v)), 4, (0, 0, 255) if kc >= 0.5 else (0, 200, 255), -1)
-                txt = f"seam {r.conf:.2f}  {ms} ms"
-            else:
-                txt = f"no seam  {ms} ms"
-            cv2.putText(out, txt, (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 3)
-            cv2.putText(out, txt, (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1)
+            draw_seam(out, r if (r is not None and age < 2.0) else None, f"{ms} ms")
             ok, jpg = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, 80])
             if ok:
                 with lock:

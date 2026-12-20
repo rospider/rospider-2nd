@@ -26,7 +26,7 @@ LOG=data/outputs/weld_real/run_$TS.jsonl
 
 ssh "$J" 'docker ps --format "{{.Names}}" | grep -qx rsp' || { echo "no rsp container on $J (docker/jetson/run.sh drive)"; exit 1; }
 # the seam pose model for --measure yolo (SEAM_MODEL to use another), as /tmp/weld/seam.onnx
-MODEL="${SEAM_MODEL:-data/outputs/weld/yolo/jigseam2/weights/best.onnx}"
+MODEL="${SEAM_MODEL:-data/outputs/weld/yolo/jigseam3/weights/best.onnx}"
 [ -f "$MODEL" ] || { echo "no seam model $MODEL"; exit 1; }
 tar --exclude=__pycache__ --transform 's|^best\.onnx$|seam.onnx|;s|^[^/]*\.onnx$|seam.onnx|' -cf - \
     -C src/rsp_arm rsp_arm -C ../rsp_description/urdf rospider_laser_v18.urdf -C ../config servos_arm.yaml \

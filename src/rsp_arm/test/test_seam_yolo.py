@@ -54,3 +54,15 @@ def test_outside_edge_is_rejected():
     why = []
     assert seam_from_keypoints(kp, D, K, np.eye(4), why=why) is None
     assert any("outside" in w for w in why), why
+
+
+def test_ends_left_is_start_and_cut_at_border():
+    from rsp_arm.seam_yolo import Keypoints, seam_ends
+    xy = np.stack([np.linspace(500, 2, 11), np.linspace(300, 200, 11)], 1)   # given right to left, left end on the border
+    e = seam_ends(Keypoints(xy, 0.9, np.linspace(0.1, 1.0, 11)), W, H)
+    assert e.start[0] < e.end[0] and e.xy[0, 0] == 2 and e.kconf[0] == 1.0
+    assert e.start_cut and not e.end_cut
+    e = seam_ends(Keypoints(xy[::-1] + [100, 0], 0.9, np.ones(11)), W, H)   # left end 102 px in, right end 39 px
+    assert not e.start_cut and e.end_cut                                     # (along the line) from the border
+    e = seam_ends(Keypoints(xy + [60, -40], 0.9, np.ones(11)), W, H)         # both ends well inside
+    assert not e.start_cut and not e.end_cut

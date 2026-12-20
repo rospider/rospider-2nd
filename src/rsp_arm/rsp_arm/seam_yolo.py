@@ -62,6 +62,80 @@ class SeamYolo:
         return Keypoints(xy, float(score[i]), k[:, 2])
 
 
+@dataclass
+class SeamEnds:
+    """The seam's two ends in the picture. Start = the LEFT end, end = the RIGHT end (user, 2026-12-20).
+    The labels are the part of the seam inside the picture (rl/scripts/weld_jig_data.py clip_segment), so an
+    outer keypoint is either the seam's real end or where the picture cuts it: `*_cut` marks an end whose line,
+    carried on outward, reaches the picture's border within `edge` px (the seam may go on outside). The model
+    stops 50-70 px short of the border there (12/20 arm scan), hence the wide default. Not cut = a real end as
+    far as the picture goes (not checked against depth)."""
+    xy: np.ndarray        # NK x 2, start to end
+    kconf: np.ndarray     # NK, the same order
+    start: np.ndarray     # [u, v]
+    end: np.ndarray
+    start_cut: bool
+    end_cut: bool
+
+
+def _to_border(p: np.ndarray, d: np.ndarray, w: int, h: int) -> float:
+    """distance from p along the unit direction d to the picture's border [px] (0 if p is outside)."""
+    if p[0] < 0 or p[1] < 0 or p[0] > w - 1 or p[1] > h - 1:
+        return 0.0
+    t = math.inf
+    for c, dc, hi in ((p[0], d[0], w - 1), (p[1], d[1], h - 1)):
+        if dc > 1e-9:
+            t = min(t, (hi - c) / dc)
+        elif dc < -1e-9:
+            t = min(t, -c / dc)
+    return t
+
+
+def seam_ends(kp: Keypoints, w: int, h: int, edge: float = 60.0) -> SeamEnds:
+    """Order the keypoints left to right (the model is trained that way; flipped output is put back) and mark
+    each end as cut by the picture's border or not (the line carried on outward, see SeamEnds)."""
+    xy, kc = np.asarray(kp.xy, float), np.asarray(kp.kconf, float)
+    if xy[0, 0] > xy[-1, 0]:
+        xy, kc = xy[::-1].copy(), kc[::-1].copy()
+    d = xy[-1] - xy[0]
+    d = d / max(float(np.linalg.norm(d)), 1e-9)                     # start -> end
+    start_cut = _to_border(xy[0], -d, w, h) < edge
+    end_cut = _to_border(xy[-1], d, w, h) < edge
+    return SeamEnds(xy, kc, xy[0].copy(), xy[-1].copy(), bool(start_cut), bool(end_cut))
+
+
+def draw_seam(img: np.ndarray, kp: Keypoints | None, txt: str = "", edge: float = 60.0) -> SeamEnds | None:
+    """Draw the seam on `img` (BGR, in place): the line, the keypoints (red: score >= 0.5, orange: lower), the
+    start S (green) and the end E (blue); a cut end is a hollow grey ring with "S cut" / "E cut". `txt` goes
+    top left, after the seam's score. Returns the ends (None without a seam)."""
+    import cv2
+    h, w = img.shape[:2]
+    e = seam_ends(kp, w, h, edge) if kp is not None else None
+    if e is not None:
+        pts = e.xy.astype(np.int32)
+        cv2.polylines(img, [pts], False, (255, 0, 255), 2)
+        for (u, v), c in zip(pts, e.kconf):
+            cv2.circle(img, (int(u), int(v)), 4, (0, 0, 255) if c >= 0.5 else (0, 200, 255), -1)
+        for name, p, is_cut, col in (("S", e.start, e.start_cut, (0, 200, 0)), ("E", e.end, e.end_cut, (255, 120, 0))):
+            q = (int(round(p[0])), int(round(p[1])))
+            if is_cut:
+                cv2.circle(img, q, 9, (160, 160, 160), 2)
+                label = f"{name} cut"
+            else:
+                cv2.circle(img, q, 9, col, -1)
+                label = name
+            org = (min(max(q[0] - 12, 2), w - 70), max(q[1] - 14, 14))
+            cv2.putText(img, label, org, cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 0), 3)
+            cv2.putText(img, label, org, cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255) if is_cut else col, 1)
+        head = f"seam {kp.conf:.2f}  S {'cut' if e.start_cut else 'end'}  E {'cut' if e.end_cut else 'end'}"
+    else:
+        head = "no seam"
+    head = f"{head}  {txt}".strip()
+    cv2.putText(img, head, (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 3)
+    cv2.putText(img, head, (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1)
+    return e
+
+
 def _depth_at(D, u, v, r=2):
     h, w = D.shape
     u0, v0 = int(round(u)), int(round(v))
