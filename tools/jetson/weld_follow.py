@@ -141,6 +141,10 @@ def parse():
     ap.add_argument("--lsq_local_n", type=int, default=4,
                     help="add the median of the last N looks' distance from the line when over --lsq_local_min_mm "
                          "(12/20: the arm jumped 7~9 mm at once; replay of runs 9-13: 5 mm hits 153 -> 166 of 172); 0 = off")
+    ap.add_argument("--look_delay_s", type=float, default=0.35,
+                    help="a picture shows the command sent this long before it (12/20 run 14: a 10 mm step of the "
+                         "command showed 3 rows later; taken as there at once, the needed correction came out 10 mm "
+                         "too big and the line overshot 6 mm. Replay of runs 11-14: 3-4 rows best)")
     ap.add_argument("--lsq_local_min_mm", type=float, default=2.0)
     ap.add_argument("--sag_ff_rate_mm_s", type=float, default=20.0, help="most that sag part changes per second")
     ap.add_argument("--lsq_deadband_mm", type=float, default=0.4, help="changes smaller than this are not sent (no servo dither)")
@@ -1020,7 +1024,20 @@ def main():
         # the rows at --rate; each result is applied as soon as it is there (a look takes ~0.3 s on the Jetson).
         # --sync_looks: measure every --look_every rows with the arm waiting (the fake-robot tests).
         import threading
-        lock, results, shared = threading.Lock(), [], {"q": q_now.copy(), "c": total(), "stop": False}
+        lock, results, shared = threading.Lock(), [], {"q": q_now.copy(), "c": total(), "stop": False,
+                                                       "hist": [(time.time(), total())]}
+
+        def sent_at(t):
+            """the total correction sent last before time t (the arm's state that a picture taken at t shows)"""
+            h = shared["hist"]
+            if t < h[0][0] - 5.0:                         # not a wall-clock stamp (the fake robot's): the latest
+                return shared["c"]
+            c = h[0][1]
+            for tt, cc_ in h:
+                if tt > t:
+                    break
+                c = cc_
+            return c
 
         def worker():
             last = 0.0
@@ -1031,7 +1048,8 @@ def main():
                     continue
                 last = d[0]
                 with lock:
-                    qq, cc = shared["q"].copy(), shared["c"]
+                    qq = shared["q"].copy()
+                    cc = sent_at(d[0] - args.look_delay_s)
                 try:
                     r = see(c[1] if c else None, d[1], qq)
                 except Exception as e:                        # noqa: BLE001
@@ -1055,6 +1073,8 @@ def main():
                 q_now = q_new if ok else q_now
                 with lock:
                     shared["q"], shared["c"] = q_now.copy(), total()
+                    shared["hist"].append((time.time(), total()))
+                    del shared["hist"][:-100]
                 io.send(servos.pulses(q_now), 1.0 / args.rate, q_now)
                 k += 1
                 if args.sync_looks:
