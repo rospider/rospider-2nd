@@ -269,9 +269,8 @@ h2 { font-size: 19px; }
     </h2>
     <div id="choices">
       <button data-do="stand">기본자세<small></small></button>
-      <button data-do="walk_flat">평지<small></small></button>
-      <button data-do="walk_stairs">계단<small></small></button>
-      <button data-do="walk_gait">새 보행<small></small></button>
+      <button data-do="walk_gait">룰베이스<small></small></button>
+      <button data-do="walk_flat">강화학습<small></small></button>
       <button data-do="torque_off">토크 해제<small></small></button>
     </div>
   </section>
@@ -288,7 +287,7 @@ const $ = id => document.getElementById(id);
 const landscape = matchMedia("(orientation: landscape)");
 const modes = {
   unknown: "모름", limp: "힘 빠짐", standing: "일어서는 중", stand: "기본자세", settling: "멈추는 중",
-  walk_flat: "평지 보행", walk_stairs: "계단 보행", walk_gait: "새 보행"
+  walk_flat: "강화학습 보행", walk_stairs: "계단 보행", walk_gait: "룰베이스 보행"
 };
 const walks = new Set(["walk_flat", "walk_stairs", "walk_gait"]);
 const choices = document.querySelectorAll("[data-do]");
@@ -600,8 +599,8 @@ for (const button of choices) {
     if (action === "torque_off") {
       ask(action, "토크를 해제할까요?", "다리에 힘이 빠져 로봇이 주저앉습니다. 로봇을 손으로 받친 뒤 해제하세요.");
     } else if (walks.has(action)) {
-      const caution = action === "walk_gait" ? "평지에서만 사용하세요. " :
-        action === "walk_stairs" ? "계단에서는 속도 상한이 낮아집니다. " : "";
+      const caution = action === "walk_gait" ? "기본 보행이에요. 평지에서만 사용하세요. " :
+        action === "walk_stairs" ? "계단에서는 속도 상한이 낮아집니다. " : "강화학습 정책(r1i)으로 걸어요. ";
       ask(action, modes[action] + "을 켤까요?", caution + "스틱을 밀면 움직이고 손을 떼면 멈춥니다.");
     } else {
       change(action);

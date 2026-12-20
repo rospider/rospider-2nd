@@ -86,7 +86,6 @@
   #side { grid-column: 3; grid-row: 1 / 3; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
   #alerts { display: flex; flex-direction: column; gap: 4px; flex: none; max-height: 24%; overflow: auto; }
   .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
-  .acts .act[data-do="walk_gait"] { grid-column: span 2; }
   .act { border: 1px solid var(--line); background: var(--key); border-radius: 9px; padding: 6px 4px; cursor: pointer;
          font-weight: 700; font-size: 14px; line-height: 1.15; }
   .act small { display: block; font-size: 10px; font-weight: 500; color: var(--dim); margin-top: 2px; white-space: nowrap;
@@ -208,9 +207,8 @@
       <div class="acts">
         <button class="act" data-do="stand">기본자세<small></small></button>
         <button class="act danger" data-do="torque_off">토크 해제<small></small></button>
-        <button class="act" data-do="walk_flat">평지 보행<small></small></button>
-        <button class="act" data-do="walk_stairs">계단 보행<small></small></button>
-        <button class="act" data-do="walk_gait">새 보행<small></small></button>
+        <button class="act" data-do="walk_gait">룰베이스 보행<small></small></button>
+        <button class="act" data-do="walk_flat">강화학습 보행<small></small></button>
       </div>
     </section>
     <section class="panel" style="flex:none">
@@ -313,7 +311,7 @@ function alertsFrom(S) {
     out.push([worst >= TEMP.bad ? "bad" : "warn", `서보 뜨거움 ${worst} °C`, `${hot.map((j) => short(j.name)).join(", ")}. 잠시 앉히거나 쉬게 하세요.`]);
   }
   if (S.ctl && !S.ctl.armed) out.push(["info", "시험 모드: 다리 명령이 서보로 안 나감", "버튼과 키는 동작하지만 로봇은 움직이지 않습니다(legs_armed:=false)."]);
-  if (!walking && !S.estop) out.push(["info", "보행 꺼짐", "키를 눌러도 걷지 않습니다. 기본자세 → 평지 보행 또는 계단 보행을 누르세요."]);
+  if (!walking && !S.estop) out.push(["info", "보행 꺼짐", "키를 눌러도 걷지 않습니다. 기본자세 → 룰베이스 보행(기본) 또는 강화학습 보행을 누르세요."]);
   if (S.ctl && S.ctl.mode === "limp") out.push(["warn", "토크 해제됨: 서보 힘 빠짐", "다시 세우려면 로봇을 받친 채 기본자세를 누르세요."]);
   if (S.camera_age === null && S.depth_age === null) out.push(["info", "카메라 영상 없음", "팔 카메라 드라이버가 꺼져 있습니다."]);
   return out;
@@ -347,7 +345,7 @@ function render() {
                 none: ["명령 없음", "dim", "서 있음"], stop: ["정지 고정", "bad", "비상 정지"] };
   const [st, sc, ss] = SRC[src] || [src || "—", "dim", "cmd_gate 없음"];
   setV("t-src", walking ? st : "보행 꺼짐", walking ? sc : "dim");
-  $("t-src-s").textContent = walking ? `${ss} · ${{ walk_stairs: "계단", walk_gait: "새 보행" }[S.ctl.mode] || "평지"}` : (MODE[S.ctl?.mode] || "");
+  $("t-src-s").textContent = walking ? `${ss} · ${{ walk_stairs: "계단", walk_gait: "룰베이스" }[S.ctl.mode] || "강화학습"}` : (MODE[S.ctl?.mode] || "");
 
   if (S.imu && fresh(a.imu)) {
     const t = Math.max(Math.abs(S.imu.roll), Math.abs(S.imu.pitch));
@@ -367,13 +365,13 @@ function render() {
 
   const md = $("mode");
   const [mc, mt, ms] = S.estop ? ["bad", "비상 정지 중", "해제해야 조종됩니다"]
-    : !walking ? ["info", "보행 꺼짐", "위에서 평지 / 계단 / 새 보행을 눌러야 걷습니다"]
+    : !walking ? ["info", "보행 꺼짐", "위에서 룰베이스 / 강화학습 보행을 눌러야 걷습니다"]
     : src === "nav" ? ["warn", "자율 주행 중", "키를 누르면 사람이 우선"]
     : ["ok", "조종 가능", S.ctl.mode === "walk_stairs" ? "계단: 속도 상한 낮춤" : "키를 누르는 동안 걷습니다"];
   md.className = "mode " + mc; md.firstElementChild.textContent = mt; md.lastElementChild.textContent = ms;
   document.querySelector(".pad").classList.toggle("off", !walking);
-  $("pad-gate").innerHTML = S.ctl && S.ctl.mode === "stand" ? "보행이 꺼져 있습니다<br>위 [평지 보행]을 먼저 누르세요"
-    : "보행이 꺼져 있습니다<br>[기본자세] → [평지 보행] 순서로 누르세요";
+  $("pad-gate").innerHTML = S.ctl && S.ctl.mode === "stand" ? "보행이 꺼져 있습니다<br>위 [룰베이스 보행]을 먼저 누르세요"
+    : "보행이 꺼져 있습니다<br>[기본자세] → [룰베이스 보행] 순서로 누르세요";
 
   // cameras
   setAge($("cam-age"), S.camera_age); setAge($("dep-age"), S.depth_age);
@@ -399,7 +397,7 @@ function render() {
 
 // ---------------------------------------------------------------- mode buttons
 const MODE = { unknown: "자세 모름", limp: "힘 빠짐", standing: "기본자세로 가는 중", stand: "기본자세",
-               settling: "멈추는 중", walk_flat: "평지 보행", walk_stairs: "계단 보행", walk_gait: "새 보행" };
+               settling: "멈추는 중", walk_flat: "강화학습 보행", walk_stairs: "계단 보행", walk_gait: "룰베이스 보행" };
 function isWalking() { return !!S && !!S.ctl && S.ctl.mode.startsWith("walk"); }
 function renderCtl() {
   const c = S.ctl; if (!c) return;
@@ -411,7 +409,7 @@ function renderCtl() {
     b.disabled = why !== null && why !== undefined;
     b.classList.toggle("on", c.mode === b.dataset.do || (b.dataset.do === "stand" && c.mode === "stand"));
     b.lastElementChild.textContent = b.disabled ? why : { stand: `${c.stand_s}초에 걸쳐 천천히`, torque_off: "로봇을 받친 뒤",
-      walk_flat: "보통 속도", walk_stairs: "느리게, 옆·회전 줄임", walk_gait: "기준 걸음새만, 평지" }[b.dataset.do];
+      walk_flat: "학습 정책 r1i", walk_stairs: "느리게, 옆·회전 줄임", walk_gait: "기본 · 삼각 걸음새, 평지" }[b.dataset.do];
     b.title = b.lastElementChild.textContent;
   });
 }

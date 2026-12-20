@@ -12,11 +12,11 @@ const NEAR = { bad: 0.25, warn: 0.45 };
 const SHOW_NEAR = false;   // nearest-obstacle dot on the lidar, off as on web/demo.html (12/06: no avoidance yet)
 const SELF_R = 0.15;       // m: the lidar sees the robot's own legs at 11-12 cm, ignored
 const MODE = { unknown: "모름", limp: "힘 빠짐", standing: "일어서는 중", stand: "기본자세", settling: "멈추는 중",
-               walk_flat: "평지 보행", walk_stairs: "계단 보행", walk_gait: "새 보행" };
+               walk_flat: "강화학습 보행", walk_stairs: "계단 보행", walk_gait: "룰베이스 보행" };
 const SHORT_WHY = { "우리 보드 드라이버(hw:=rsp, 읽기 전용 아님)에서만": "읽기 전용 모드", "보행 중: 먼저 기본자세": "기본자세 먼저",
                     "정책(policy_dir)이 없어 기본자세를 모름": "정책 없음", "보행 정책이 없음(policy_dir)": "정책 없음",
                     "보행 노드가 없음": "보행 노드 없음", "먼저 기본자세": "기본자세 먼저",
-                    "새 보행 정책이 없음(gait_policy_dir)": "정책 없음" };
+                    "새 보행 정책이 없음(gait_policy_dir)": "정책 없음", "이미 새 보행": "활성", "이미 평지 보행": "활성" };
 const FEED = { cam: "팔 카메라", depth: "깊이", lidar: "라이다" };
 const SLOT = { a: "depth", b: "lidar" };   // each sidebar slot's own feed
 
@@ -179,7 +179,7 @@ async function doMode(d) {
   if (d === "torque_off" && !await ask({ title: "토크를 해제할까요?", body: "모든 서보의 힘이 빠져 로봇이 주저앉습니다.\n로봇을 손으로 받친 뒤에 누르세요.",
                                          ok: "토크 해제", level: "warn", iconName: "power" })) return;
   if (d.startsWith("walk") && !isWalking() && !await ask({ title: `${MODE[d]}을 시작할까요?`,
-      body: `보행 정책이 켜집니다. 그 뒤로는 W A S D Q E를 누르고 있는 동안 걷고, 떼면 멈춥니다.${d === "walk_stairs" ? "\n계단 보행은 속도 상한이 낮습니다." : d === "walk_gait" ? "\n새 보행은 기준 걸음새만 씁니다(v5). 평지 전용이고, 계단은 오르지 못합니다." : ""}`,
+      body: `보행 정책이 켜집니다. 그 뒤로는 W A S D Q E를 누르고 있는 동안 걷고, 떼면 멈춥니다.${d === "walk_stairs" ? "\n계단 보행은 속도 상한이 낮습니다." : d === "walk_gait" ? "\n룰베이스 보행은 정해진 삼각 걸음새로 걷습니다(기본). 평지 전용입니다." : "\n강화학습 정책(r1i)으로 걷습니다."}`,
       ok: "보행 시작", iconName: MODE_ICON[d] })) return;
   try {
     const r = await fetch("/mode", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ do: d }) });
