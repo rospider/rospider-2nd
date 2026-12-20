@@ -209,6 +209,7 @@
         <button class="act danger" data-do="torque_off">토크 해제<small></small></button>
         <button class="act" data-do="walk_gait">룰베이스 보행<small></small></button>
         <button class="act" data-do="walk_flat">강화학습 보행<small></small></button>
+        <button class="act" id="weld-btn">용접 시작<small></small></button>
       </div>
     </section>
     <section class="panel" style="flex:none">
@@ -404,7 +405,8 @@ function renderCtl() {
   const busy = c.mode === "standing" || c.mode === "settling";
   $("ctl-state").textContent = (MODE[c.mode] || c.mode) + (c.policy ? ` · ${c.policy}` : "");
   $("ctl-state").style.color = c.mode.startsWith("walk") ? "var(--ok)" : c.mode === "limp" ? "var(--warn)" : busy ? "var(--info)" : "";
-  document.querySelectorAll(".act").forEach((b) => {
+  renderWeld();
+  document.querySelectorAll(".act[data-do]").forEach((b) => {
     const why = c.can[b.dataset.do];
     b.disabled = why !== null && why !== undefined;
     b.classList.toggle("on", c.mode === b.dataset.do || (b.dataset.do === "stand" && c.mode === "stand"));
@@ -413,7 +415,34 @@ function renderCtl() {
     b.title = b.lastElementChild.textContent;
   });
 }
-document.querySelectorAll(".act").forEach((b) => b.onclick = async () => {
+// 12/21 (user: "용접 시작 버튼하나 넣어줘 보행 옆에"): POST /weld runs choi's weld_run.py on the host
+// (tools/jetson/weld_listener.py); /state weld {running, rc, started, log}. The e-stop stops it too.
+let weldWas = null, weldMsg = null, weldMsgT = 0;
+function renderWeld() {
+  const b = $("weld-btn"), w = S.weld, c = S.ctl || {};
+  if (!b) return;
+  const run = !!(w && w.running);
+  if (weldWas === true && w && !run) { weldMsg = w.rc === 0 ? "완료" : `실패(${w.rc})`; weldMsgT = Date.now(); }
+  if (w) weldWas = run;
+  const flash = weldMsg && Date.now() - weldMsgT < 8000;
+  const walking = (c.mode || "").startsWith("walk");
+  b.firstChild.textContent = run ? "용접 중…" : flash ? `용접 ${weldMsg}` : "용접 시작";
+  b.disabled = run || walking || !!S.estop;
+  b.classList.toggle("on", run);
+  b.lastElementChild.textContent = run ? "비상 정지로 멈춤" : S.estop ? "비상 정지 중" : walking ? "보행 중: 기본자세 먼저"
+    : !w ? "실행기 꺼짐" : "레이저 · 기본자세에서";
+  b.title = w && w.log ? `로그: ${w.log}` : "";
+}
+$("weld-btn").onclick = async () => {
+  if (!confirm("레이저가 켜집니다. 로봇이 기본자세이고 용접판 앞에 있나요?")) return;
+  try {
+    const r = await fetch("/weld", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    const j = await r.json();
+    if (!j.ok) alert(`용접 안 됨: ${j.why}`);
+    else { S.weld = j.weld; renderWeld(); }
+  } catch (e) { alert("로봇에 보내지 못했습니다"); }
+};
+document.querySelectorAll(".act[data-do]").forEach((b) => b.onclick = async () => {
   const d = b.dataset.do;
   if (d === "torque_off" && !confirm("토크를 해제할까요?\n모든 서보(다리·팔)의 힘이 빠져 로봇이 주저앉습니다. 로봇을 받치거나 바닥에 앉힌 뒤에 누르세요.")) return;
   if (d.startsWith("walk") && !isWalking() && !confirm(`${b.firstChild.textContent.trim()}을 시작할까요? 보행 정책이 켜집니다.`)) return;

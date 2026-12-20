@@ -45,6 +45,26 @@ rsync -a tools/jetson/ ubuntu@<젤슨>:~/rsp_ws/tools/jetson/
 rsp 컨테이너는 real_1221 README 7절의 `docker run`으로 띄웁니다(`nav:=map map:=/maps/merged_1221_stairs.yaml`).
 mission.py는 ROS 환경을 불러온 호스트 셸에서 돌립니다(`source /opt/ros/humble/setup.bash; source ~/ros2_ws/install/setup.bash; export ROS_DOMAIN_ID=10`).
 
+## 웹 용접 버튼
+
+대시보드(`/`와 `/control`)의 보행 버튼 옆에 **용접 시작** 버튼이 있습니다. 누르면 확인 창이 뜨고, 확인하면 젯슨 호스트의 `tools/jetson/weld_listener.py`가 `weld_ros.py --deploy ~/deploy -- <mission.py WELD_ARGS> --yes`를 실행합니다.
+
+- 호스트에서 돌리는 까닭: weld_run.py는 `~/deploy`, 호스트 파이썬 패키지, 호스트 카메라 토픽을 씁니다. 컨테이너는 호스트 네트워크를 같이 쓰므로 대시보드가 `127.0.0.1:8092`로 부릅니다. 그래서 `docker run` 마운트는 바꾸지 않았습니다.
+- 인자는 mission.py weld 기본값(README_weld 0절 + `--armed --stay-standing`)과 같습니다. weld_run이 터미널에서 묻는 `y` 두 번은 웹 확인 창이 대신하므로 `--yes`로 넘깁니다. stdin은 `/dev/null`이라서, 묻는 곳이 남아 있으면 기다리지 않고 멈춥니다.
+- 보행 중, 자세를 바꾸는 중, 비상 정지 중, 이미 용접 중이면 거부합니다. `~/deploy/weld_run.py`나 정책 파일이 없거나 리스너가 꺼져 있으면 그 이유를 화면에 띄웁니다.
+- 비상 정지를 누르면 rosboard가 `/rsp/stop`을 받아 멈추고, 대시보드도 리스너에 SIGINT를 보냅니다.
+- 상태는 `/state`의 `weld {running, rc, started, log}`에 들어가고, 로그는 `~/rsp_ws/run/weld_<시각>.log`에 남습니다.
+
+배포할 때 할 일은 다음과 같습니다.
+
+1. 위 3)처럼 `tools/jetson/`을 `~/rsp_ws/tools/jetson/`으로 복사합니다. weld_listener.py는 같은 폴더의 mission.py와 weld_ros.py를 씁니다.
+2. 호스트에서 ROS 환경을 불러온 뒤 리스너를 켭니다.
+   ```bash
+   source /opt/ros/humble/setup.bash; source ~/ros2_ws/install/setup.bash; export ROS_DOMAIN_ID=10
+   nohup python3 ~/rsp_ws/tools/jetson/weld_listener.py > ~/rsp_ws/run/weld_listener.log 2>&1 &
+   ```
+3. 대시보드 코드가 바뀌었으므로 새 이미지로 rsp 컨테이너를 다시 띄웁니다. 마운트는 그대로 둡니다.
+
 ## 실물에서 처음 돌릴 때
 
 1. `python3 mission.py --dry-run`으로 명령을 눈으로 확인합니다.
