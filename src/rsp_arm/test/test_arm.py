@@ -87,3 +87,32 @@ def test_freeze_holds_the_joint_and_reaches_the_position():
     # a pitch the held arm cannot take at that point is refused
     _, ok = arm.ik(want[:3], want[3] + math.radians(40), got)
     assert not ok
+
+
+def test_ik_soft_hits_the_point_and_moves_the_joints_less_near_the_stretched_pose():
+    # 12/20: a straight line near full reach, pitch 40 deg (the 340 mm weld). Held pitch swings the elbow;
+    # the soft pitch reaches every point exactly with far less joint travel and the pitch within its band.
+    arm = Arm(URDF)
+    pitch = math.radians(40.0)
+    q0 = np.array([-0.35, -0.55, -0.45, -1.25, 0.0])
+    p0 = arm.fk(q0)[0]
+    pts = [p0 + np.array([0.0, 0.002 * i, 0.003 * math.sin(i / 3.0)]) for i in range(60)]
+    q0, ok = arm.ik(p0, pitch, q0)
+    assert ok
+
+    def travel(f):
+        q, Q, bad = q0.copy(), [], 0
+        for p in pts:
+            qn, ok = f(p, q)
+            if ok:
+                q = qn
+                assert np.linalg.norm(arm.fk(q)[0] - p) < 3e-4
+            bad += not ok
+            Q.append(q.copy())
+        return bad, np.abs(np.diff(np.array(Q)[:, 1:4], axis=0)).sum(), Q
+
+    bad_hard, hard, _ = travel(lambda p, q: arm.ik(p, pitch, q))
+    bad_soft, soft, Q = travel(lambda p, q: arm.ik_soft(p, pitch, q, rest=q0))
+    assert bad_soft == 0 and bad_hard > 0          # held pitch loses some points next to the straight elbow
+    assert soft < hard
+    assert all(abs(arm.pose(q)[3] - pitch) <= math.radians(12.0) + 1e-9 for q in Q)

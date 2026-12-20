@@ -30,11 +30,18 @@ TS=$(date +%m%d_%H%M%S)
 mkdir -p data/outputs/weld_real
 LOG=data/outputs/weld_real/run_$TS.jsonl
 
-ssh "$J" 'docker ps --format "{{.Names}}" | grep -qx rsp' || { echo "no rsp container on $J (docker/jetson/run.sh drive)"; exit 1; }
+# IO=board (12/20): weld_follow.py writes to the servo board itself (vendor SDK, Jetson host) -- no rsp container
+if [ "${IO:-ros}" = board ]; then
+  [ "${HOST:-1}" = 1 ] || { echo "IO=board needs HOST=1"; exit 1; }
+  ssh "$J" 'docker ps --format "{{.Names}}" | grep -qx rsp' && { echo "rsp container is up and holds the servo board: docker rm -f rsp first"; exit 1; }
+  set -- --io board "$@"
+else
+  ssh "$J" 'docker ps --format "{{.Names}}" | grep -qx rsp' || { echo "no rsp container on $J (docker/jetson/run.sh drive)"; exit 1; }
+fi
 # the seam pose model for --measure yolo (SEAM_MODEL to use another), as /tmp/weld/seam.onnx
 MODEL="${SEAM_MODEL:-data/outputs/weld/yolo/jigseam3/weights/best.onnx}"
 [ -f "$MODEL" ] || { echo "no seam model $MODEL"; exit 1; }
-tar --exclude=__pycache__ --transform 's|^best\.onnx$|seam.onnx|;s|^[^/]*\.onnx$|seam.onnx|' -cf - \
+[ "${IO:-ros}" = board ] || tar --exclude=__pycache__ --transform 's|^best\.onnx$|seam.onnx|;s|^[^/]*\.onnx$|seam.onnx|' -cf - \
     -C src/rsp_arm rsp_arm -C ../rsp_description/urdf rospider_laser_v18.urdf -C ../config servos_arm.yaml \
     -C ../../../tools/jetson weld_follow.py -C tag rsp_tag -C "$(cd "$(dirname "$MODEL")" && pwd)" "$(basename "$MODEL")" \
   | ssh "$J" 'docker exec -i rsp bash -c "rm -rf /tmp/weld && mkdir -p /tmp/weld && tar -xf - -C /tmp/weld"' || exit 1
@@ -60,7 +67,7 @@ if [ "${HOST:-1}" = 1 ]; then
   fi
   ssh "$J" "rm -f $D/looks.npz"
   ssh -tt "$J" "zsh -ic 'cd $D && PYTHONPATH=$D:\$PYTHONPATH python3 weld_follow.py --urdf $D/rospider_laser_v18.urdf \
-    --servos $D/servos_arm.yaml --model $HM --trt $HT --save $D/looks.npz $*'" | tr -d '\r' | tee "$LOG"
+    --servos $D/servos_arm.yaml --model $HM --trt $HT --save $D/looks.npz $*'" | stdbuf -oL tr -d '\r' | tee "$LOG"
   scp -q "$J:$D/looks.npz" "${LOG%.jsonl}_looks.npz" 2>/dev/null && echo "looks: ${LOG%.jsonl}_looks.npz"
   echo "log: $LOG"
   exit 0
@@ -68,7 +75,7 @@ fi
 
 ssh -tt "$J" "docker exec -it rsp bash -c 'source /opt/ros/humble/setup.bash; source /opt/vendor_ws/install/setup.bash; \
   source /opt/rsp_ws/install/setup.bash; cd /tmp/weld; PYTHONPATH=/tmp/weld:\$PYTHONPATH python3 weld_follow.py \
-  --urdf /tmp/weld/rospider_laser_v18.urdf --servos /tmp/weld/servos_arm.yaml $*'" | tr -d '\r' | tee "$LOG"
+  --urdf /tmp/weld/rospider_laser_v18.urdf --servos /tmp/weld/servos_arm.yaml $*'" | stdbuf -oL tr -d '\r' | tee "$LOG"
 if ssh "$J" "docker exec rsp test -f /tmp/weld/looks.npz && docker cp rsp:/tmp/weld/looks.npz /tmp/weld_looks.npz"; then
   scp -q "$J":/tmp/weld_looks.npz "${LOG%.jsonl}_looks.npz" && echo "looks: ${LOG%.jsonl}_looks.npz"
 fi

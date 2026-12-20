@@ -255,15 +255,31 @@ def beam_vs_seam(seam: Seam, m: Seam, exp: Seam, o, d, how: str):
                   "seam_shift_out_mm": sh.standoff * 1000, "seam_rms_mm": m.rms * 1000}
 
 
-def yolo_gap(seam: Seam, kp, kconf, depth_m: np.ndarray, K, T_base_cam: np.ndarray, beam, min_kconf: float = 0.3):
-    """beam_gap with the seam taken from the colour picture: the YOLO pose keypoints along the corner, lifted to 3D
-    with the depth (seam_yolo.seam_from_keypoints, which also checks it is an inside corner). The keypoints run on
-    through the laser's glare (the model was taught the whole corner there), so the line does not depend on depth
-    around the spot. None with info["how"] = "no_yolo" if the keypoints give no corner."""
-    from .seam_yolo import seam_from_keypoints
+def yolo_gap(seam: Seam, kp, kconf, depth_m: np.ndarray, K, T_base_cam: np.ndarray, beam, min_kconf: float = 0.3,
+             lift: str = "plan"):
+    """beam_gap with the seam taken from the colour picture: the YOLO pose keypoints along the corner, lifted to 3D.
+    lift "plan" (12/20 default, user: "depth는 초기 계획기로만 두고 yolo로 보정"): the keypoint rays meet the
+    planned seam's floor face (seam_yolo.seam_from_plan), no depth needed, so the camera may be closer than the
+    depth camera's ~28 cm; the depth faces are the fallback. "depth": the depth faces first
+    (seam_yolo.seam_from_keypoints, which also checks it is an inside corner), the plan as the fallback.
+    The keypoints run on through the laser's glare (the model was taught the whole corner there). None with
+    info["how"] = "no_yolo" if neither gives a line."""
+    from .seam_yolo import seam_from_keypoints, seam_from_plan
     o, d = np.asarray(beam[0], float), np.asarray(beam[1], float) / np.linalg.norm(beam[1])
     why = []
-    mb = seam_from_keypoints(np.asarray(kp, float), depth_m, _k(K), T_base_cam, why=why, kconf=kconf, min_kconf=min_kconf)
+    kp = np.asarray(kp, float)
+
+    def by_plan():
+        return seam_from_plan(kp, seam, _k(K), T_base_cam, why=why, kconf=kconf, min_kconf=min_kconf)
+
+    def by_depth():
+        if depth_m is None:
+            why.append("no depth picture")
+            return None
+        return seam_from_keypoints(kp, depth_m, _k(K), T_base_cam, why=why, kconf=kconf, min_kconf=min_kconf)
+
+    first, second = (by_plan, by_depth) if lift == "plan" else (by_depth, by_plan)
+    mb = first() or second()
     if mb is None:
         return None, {"how": "no_yolo", "why": why[-1] if why else None}
     Ti = np.linalg.inv(T_base_cam)

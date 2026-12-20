@@ -66,3 +66,39 @@ def test_ends_left_is_start_and_cut_at_border():
     assert not e.start_cut and e.end_cut                                     # (along the line) from the border
     e = seam_ends(Keypoints(xy + [60, -40], 0.9, np.ones(11)), W, H)         # both ends well inside
     assert not e.start_cut and not e.end_cut
+
+
+def test_seam_from_plan_follows_a_moved_jig_without_depth():
+    """12/20: the keypoint rays meet the planned floor face; the jig moved 15 mm and turned 4 deg on the floor."""
+    from rsp_arm.seam import Seam
+    from rsp_arm.seam_yolo import seam_from_plan
+    Kc = (418.26, 419.13, 326.03, 189.92)
+    # camera 0.30 m up, 0.15 m ahead, looking forward and 50 deg down (base_link: x ahead, y left, z up)
+    p = math.radians(50.0)
+    fwd = np.array([math.cos(p), 0.0, -math.sin(p)])
+    right = np.array([0.0, -1.0, 0.0])
+    down = np.cross(fwd, right)
+    T = np.eye(4)
+    T[:3, :3] = np.stack([right, down, fwd], 1)          # optical: x right, y down, z forward
+    T[:3, 3] = [0.15, 0.0, 0.30]
+    z0 = 0.065
+    n_h, n_v = np.array([0.0, 0.0, 1.0]), np.array([-1.0, 0.0, 0.0])
+    bis = (n_h + n_v) / np.linalg.norm(n_h + n_v)
+    plan = Seam(np.array([0.34, 0.12, z0]), np.array([0.34, -0.12, z0]), np.array([0.0, -1.0, 0.0]),
+                (n_h, n_v), bis, 90.0, 0.0, 999)
+    yaw = math.radians(4.0)                              # the real seam: 15 mm farther, turned 4 deg
+    dr = np.array([math.sin(yaw), -math.cos(yaw), 0.0])
+    c = np.array([0.355, 0.0, z0])
+    pts = [c + s * dr for s in np.linspace(-0.08, 0.08, 11)]
+    Ti = np.linalg.inv(T)
+    kp = []
+    for P in pts:
+        q = Ti[:3, :3] @ P + Ti[:3, 3]
+        kp.append([Kc[0] * q[0] / q[2] + Kc[2], Kc[1] * q[1] / q[2] + Kc[3]])
+    s = seam_from_plan(np.array(kp), plan, Kc, T)
+    assert s is not None and s.info["source"] == "yolo+plan"
+    m = 0.5 * (s.a + s.b)
+    assert np.linalg.norm(m - c) < 1e-6
+    assert abs(abs(float(s.direction @ dr)) - 1.0) < 1e-9
+    why = []
+    assert seam_from_plan(np.array(kp[:3]), plan, Kc, T, why=why) is None and why

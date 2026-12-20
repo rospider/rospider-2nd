@@ -206,6 +206,53 @@ def _faces_line(kp, na, ca, nb, cb, K, why: list, max_px: float = 4.0):
     return [on[int(np.argmin(al))], on[int(np.argmax(al))]]
 
 
+def seam_from_plan(kp: np.ndarray, plan: Seam, K, T_base_cam: np.ndarray, why: list | None = None,
+                   kconf: np.ndarray | None = None, min_kconf: float = 0.5, min_cos: float = 0.2) -> Seam | None:
+    """The seam from the YOLO keypoints WITHOUT depth (12/20, user: "depth는 초기 계획기로만 두고 yolo로 보정",
+    "depth가 죽더라도 가깝게"): each keypoint's ray meets the planned seam's floor face (the face whose normal is
+    the most vertical in base_link, through the planned line). A jig that moved on the floor keeps that plane, so
+    the line found there follows a shift or turn of the jig; only an error in the planned floor height leaks in
+    (about 1:1 at a 45 deg view). plan: the seam in base_link (tags or the first depth look). Returns the seam in
+    base_link (normals and opening from the plan), or None (reason in `why`)."""
+    why = [] if why is None else why
+    if np.ndim(K) == 2:
+        K = (K[0][0], K[1][1], K[0][2], K[1][2])
+    fx, fy, cx, cy = (float(v) for v in K)
+    kp = np.asarray(kp, float)
+    if kconf is not None:
+        kp = kp[np.asarray(kconf) >= min_kconf]
+    if len(kp) < 4:
+        why.append(f"only {len(kp)} keypoints")
+        return None
+    k = int(np.argmax([abs(float(n[2])) for n in plan.normals]))
+    n = np.asarray(plan.normals[k], float)
+    p0 = np.asarray(plan.a, float)
+    R, tc = T_base_cam[:3, :3], T_base_cam[:3, 3]
+    P = []
+    for u, v in kp:
+        d = R @ np.array([(u - cx) / fx, (v - cy) / fy, 1.0])
+        d /= np.linalg.norm(d)
+        den = float(n @ d)
+        if abs(den) < min_cos:
+            continue
+        t = float(n @ (p0 - tc)) / den
+        if t > 0.0:
+            P.append(tc + t * d)
+    if len(P) < 4:
+        why.append(f"only {len(P)} keypoint rays meet the planned floor face")
+        return None
+    P = np.array(P)
+    c = P.mean(0)
+    dl = np.linalg.svd(P - c, full_matrices=False)[2][0]
+    if dl @ plan.direction < 0:
+        dl = -dl
+    al = (P - c) @ dl
+    a, b = c + al.min() * dl, c + al.max() * dl
+    rms = float(np.sqrt(np.mean(np.sum(((P - c) - np.outer(al, dl)) ** 2, axis=1))))
+    return Seam(a, b, dl, tuple(plan.normals), plan.bisector, plan.angle_deg, rms, len(P),
+                info={"source": "yolo+plan"})
+
+
 def seam_from_keypoints(kp: np.ndarray, D: np.ndarray, K, T_base_cam: np.ndarray, band=(6, 40),
                         stride: int = 2, why: list | None = None, kconf: np.ndarray | None = None,
                         min_kconf: float = 0.5) -> Seam | None:

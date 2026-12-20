@@ -86,3 +86,18 @@ def test_image_line_and_side_correction():
     move = side_correction(measured, expected, tip_px, 0.116, K[0], np.eye(3))
     assert abs(move[1] - 0.002) < 2e-4 and abs(move[0]) < 1e-6 and move[2] == 0.0   # go 2 mm down the picture
     assert abs(tip_offset(measured, tip_px) - tip_offset(expected, tip_px) + 0.002 / 0.119 * K[1]) < 0.05
+
+
+def test_soft_pitch_plan_keeps_the_given_direction_and_reaches_every_point():
+    # 12/20: left to right only (direction "a_to_b"), the tool pitch free within soft_pitch_deg
+    arm, seam = Arm(URDF, tool=0.046), fillet()
+    pr = WeldParams(rate=5.0, soft_pitch_deg=25.0, direction="a_to_b")
+    plan = plan_weld(arm, seam, pr)
+    assert plan.ok and not plan.reversed
+    tips = np.array([arm.fk(q)[0] for q in plan.Q[plan.phase == PASS]])
+    assert tips[0][1] > tips[-1][1]                                   # from seam.a (+y) toward seam.b
+    want = seam.a + pr.standoff * seam.bisector
+    rel = tips - want
+    assert np.abs(rel - np.outer(rel @ seam.direction, seam.direction)).max() < 3e-4
+    pitch = [arm.pose(q)[3] for q in plan.Q[plan.phase == PASS]]
+    assert max(abs(p - plan.pitch) for p in pitch) <= math.radians(25.0) + 1e-9

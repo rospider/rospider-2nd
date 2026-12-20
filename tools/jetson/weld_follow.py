@@ -86,6 +86,15 @@ def parse():
                          "spot: the laser spot against the seam; yolo: the beam against the seam the pose model draws "
                          "in the colour picture (on through the laser's glare), the depth seam if it finds none")
     ap.add_argument("--model", default="/tmp/weld/seam.onnx", help="--measure yolo: the seam pose model (ONNX)")
+    ap.add_argument("--plan_from", default="tags", choices=["depth", "tags"],
+                    help="with --tags: the plan's seam. tags (12/20 19:4x default): the tags' line; at 340 mm the camera is "
+                         "~20 cm from the seam, nearer than the depth camera's ~28 cm, and the depth 'corner' was a line on "
+                         "the wall 24.5 mm above the real seam (the tags' line sat on the real corner in the picture). "
+                         "depth: the depth corner if it is within 1 cm of the tags' line (height included), 8 deg, 10 cm long")
+    ap.add_argument("--yolo_lift", default="plan", choices=["plan", "depth"],
+                    help="12/20: how YOLO keypoints become 3D: plan = their rays meet the planned seam's floor face (no "
+                         "depth, the camera may be closer than ~28 cm; depth faces as the fallback), depth = the depth "
+                         "faces first (12/17-12/20 passes), the plan as the fallback")
     ap.add_argument("--yolo_conf", type=float, default=0.3, help="--measure yolo: least box score")
     ap.add_argument("--min_hit", type=float, default=0.05, help="stop if the beam hits something this near the laser exit [m]")
     ap.add_argument("--save", default="/tmp/weld/looks.npz", help="every look's colour and depth picture, for checking afterwards")
@@ -102,6 +111,21 @@ def parse():
     ap.add_argument("--plan_only", action="store_true")
     ap.add_argument("--seam_url", default="http://127.0.0.1:8090/seam",
                     help="the seam viewer's switch, on while this runs (empty: leave it alone)")
+    ap.add_argument("--ik", default="soft", choices=["soft", "hard"],
+                    help="12/20 soft: the tool pitch may move a little (Arm.ik_soft) so the joints spread each move "
+                         "instead of the elbow swinging 10-20 deg near the stretched pose; hard: pitch held (Arm.ik)")
+    ap.add_argument("--ik_pitch_w", type=float, default=0.0,
+                    help="ik soft: pull toward the planned tool pitch (0 = the pitch is free, 12/20 user: not fixed)")
+    ap.add_argument("--ik_pitch_tol", type=float, default=25.0, help="ik soft: the tool pitch stays within this of the plan [deg]")
+    ap.add_argument("--direction", default="lr", choices=["lr", "any"],
+                    help="12/20 user: weld from the robot's left to its right (lr); any: the planner picks")
+    ap.add_argument("--io", default="ros", choices=["ros", "board"],
+                    help="ros: servo commands to our rsp container's driver; board: straight to the servo board "
+                         "(vendor SDK on the Jetson host, like choi's weld_run) -- no container, no stack switch")
+    ap.add_argument("--end_margin_mm", type=float, default=5.0,
+                    help="the pass starts and ends this far inside the seam's ends (negative: past them) [mm]")
+    ap.add_argument("--corr_limit_mm", type=float, default=60.0, help="most side correction in all [mm]")
+    ap.add_argument("--corr_gate_mm", type=float, default=80.0, help="a look whose seam is farther than this is dropped [mm]")
     ap.add_argument("--track", default="lsq", choices=["lsq", "dot"],
                     help="12/20 lsq: the seam is straight, so every usable look is a sample of the side correction the tool "
                          "needs at that place; a least-squares line through all of them (bad ones dropped) is followed, "
@@ -219,7 +243,14 @@ class LsqCorrector:
         dlt = self.target_at(tip) - self.side
         if abs(dlt) >= self.deadband:
             m = self.max_rate / self.rate_hz
+            if self.samples and not getattr(self, "caught", False):
+                # 12/20 night: the start 1 cm past the plate's end has no seam to aim at; the first looks asked for
+                # +15~18 mm and 1.5 mm a row took 30 rows (3 cm of the seam) to get there. Until the command first
+                # reaches the line, it goes straight there; after that, the rate limit as before.
+                m = self.limit
             self.side = float(np.clip(self.side + np.clip(dlt, -m, m), -self.limit, self.limit))
+        if self.samples and abs(self.target_at(tip) - self.side) < 0.002:
+            self.caught = True
         return self.offset
 
     def update(self, spot) -> dict:
@@ -341,7 +372,15 @@ def tag_seam(io, cam, servos, view_p, args):
 def plan(args, arm, seam, q_view):
     if args.max_len > 0:
         seam = trim(seam, args.max_len, np.asarray([float(v) for v in args.expected.split(",")]))
-    pl = plan_weld(arm, seam, WeldParams(speed=args.speed, rate=args.rate, standoff=args.standoff, approach=0.03), q_start=q_view)
+    from rsp_arm.seam import Seam
+    if args.direction == "lr" and seam.a[1] < seam.b[1]:      # robot's left is +y: start at the left end
+        seam = Seam(seam.b, seam.a, -seam.direction, seam.normals, seam.bisector, seam.angle_deg, seam.rms,
+                    seam.n_support, dict(seam.info))
+    soft = args.ik_pitch_tol if args.ik == "soft" else 0.0
+    pl = plan_weld(arm, seam, WeldParams(speed=args.speed, rate=args.rate, standoff=args.standoff, approach=0.03,
+                                         end_margin=args.end_margin_mm / 1000,
+                                         soft_pitch_deg=soft, direction="a_to_b" if args.direction == "lr" else "any"),
+                   q_start=q_view)
     return seam, pl
 
 
@@ -444,6 +483,130 @@ class RosIO:
         return {i: int(s.temperature[0]) for i, s in zip(ids, f.result().state) if len(s.temperature)}
 
 
+def _bus_servo_func(board):
+    """the SDK's packet function number for bus servos (PacketFunction.PACKET_FUNC_BUS_SERVO)"""
+    mod = sys.modules[type(board).__module__]
+    return mod.PacketFunction.PACKET_FUNC_BUS_SERVO
+
+
+class BoardIO(RosIO):
+    """RosIO with the servo commands written straight to the servo board (the vendor SDK over /dev/rrc, as choi's
+    weld_run.py does) instead of to our rsp container's driver: no container is needed, so choi's leg alignment
+    and this pass run one after the other without taking our stack down and up (12/20 user: the switch was slow).
+    Pictures still come over ROS from the camera driver. The arm's measured angles (sag) are read one servo at a
+    time between commands, as our driver did."""
+
+    def __init__(self, device="/dev/rrc"):
+        super().__init__()
+        try:
+            from ros_robot_controller_sdk import Board
+        except ImportError:
+            sys.path.append("/home/ubuntu/ros2_ws/src/driver/ros_robot_controller/ros_robot_controller")
+            from ros_robot_controller_sdk import Board
+        self.board = Board(device=device)
+        self.board.enable_reception()
+        self.servo_t = None
+        self._k_read, self._t_read = 0, 0.0
+
+    def set_servos(self, servos):
+        self.servo_t = servos.t
+
+    @staticmethod
+    def _one(v):
+        if isinstance(v, (list, tuple)):
+            return v[0] if v else None
+        return v
+
+    def _read(self, sid, cmd, fmt, timeout=0.1):
+        """one servo read with a timeout. The SDK's bus_servo_read_* wait forever for the reply (queue.get with
+        block=True); one lost reply (a checksum failure) hung the 12/20 night run before the laser. Same packet,
+        same lock, but give up after `timeout` s."""
+        import queue
+        import struct
+        b = self.board
+        if not b.servo_read_lock.acquire(timeout=timeout):
+            return None
+        try:
+            while True:                                           # a late reply from an earlier read
+                try:
+                    b.bus_servo_queue.get(block=False)
+                except queue.Empty:
+                    break
+            b.buf_write(_bus_servo_func(b), [cmd, int(sid)])
+            try:
+                data = b.bus_servo_queue.get(timeout=timeout)
+            except queue.Empty:
+                return None
+            r_id, r_cmd, ok, *info = struct.unpack(fmt, data)
+            return info[0] if ok == 0 and r_id == int(sid) and info else None
+        except Exception:                                         # noqa: BLE001
+            return None
+        finally:
+            b.servo_read_lock.release()
+
+    def read_pulses(self, ids=(19, 20, 21, 22, 23), tries=3):
+        out_p = []
+        for i in ids:
+            v = None
+            for _ in range(tries):
+                v = self._read(i, 0x05, "<BBbh")
+                if v is not None:
+                    break
+            if v is None:
+                return None
+            out_p.append(int(v))
+        return out_p
+
+    def _read_one(self):
+        """the next arm servo's position -> sag (measured - commanded) for that joint"""
+        if self.servo_t is None or self.q_cmd is None:
+            return
+        k = self._k_read % 4
+        self._k_read += 1
+        t = self.servo_t[ARM[k]]
+        p = self._read(int(t["id"]), 0x05, "<BBbh")
+        if p is None:
+            return
+        a = (int(p) - 500 - t.get("offset", 0)) * PULSE * t.get("direction", 1)
+        d = a - float(self.q_cmd[k])
+        self.sag[k] = d if abs(d) < 0.1 else 0.0
+
+    def spin(self, s):
+        end = time.time() + s
+        while time.time() < end:
+            self.rclpy.spin_once(self.n, timeout_sec=0.01)
+            if time.time() - self._t_read > 0.25 and end - time.time() > 0.02:
+                self._t_read = time.time()
+                self._read_one()
+
+    def ready(self, timeout=15.0):
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            self.spin(0.1)
+            if self.K_rgb is None and self.rgb is not None and time.time() - t0 > 3.0:
+                self.K_rgb = K_RGB_12_17
+            if self.rgb is not None and self.depth is not None and self.K_rgb is not None and self.K_depth is not None:
+                self.spin(0.5)
+                return ["board"]
+        raise RuntimeError(f"not ready: rgb {self.rgb is not None}, depth {self.depth is not None}")
+
+    def send(self, pulses: dict, dur: float, q=None):
+        if q is not None:
+            self.q_cmd = np.asarray(q, float)
+        self.board.bus_servo_set_position(float(dur), [[int(k), int(v)] for k, v in pulses.items()])
+        self.spin(dur)
+
+    def temps(self, ids=(19, 20, 21, 22)):
+        out_t = {}
+        for i in ids:
+            for _ in range(3):
+                v = self._read(i, 0x09, "<BBbB")
+                if v is not None:
+                    out_t[i] = int(v)
+                    break
+        return out_t
+
+
 class SeamSwitch:
     """The seam viewer's "weld" switch (tools/jetson/seam_view.py): on, kept on every 3 s, off. Errors only
     mean there is no viewer; they never stop the weld."""
@@ -519,7 +682,25 @@ def main():
             out(step="spot_in_replay", uv=uv)
         return 0 if pl.ok else 1
 
-    io = RosIO()
+    io = BoardIO() if args.io == "board" else RosIO()
+    if args.io == "board":
+        io.set_servos(servos)
+    import threading as _th
+    yolo_box = {}
+
+    def _load_yolo():
+        if args.measure != "yolo":
+            return
+        try:
+            from rsp_arm.seam_yolo import SeamYolo
+            t0 = time.time()
+            yolo_box["m"] = SeamYolo(args.model, conf=args.yolo_conf, trt_cache=args.trt or None)
+            yolo_box["load_s"] = round(time.time() - t0, 1)
+        except Exception as e:                                    # noqa: BLE001
+            yolo_box["err"] = repr(e)
+
+    yolo_th = _th.Thread(target=_load_yolo, daemon=True)
+    yolo_th.start()                                               # loads while the tags are measured
     out(step="ready", subscribers=io.ready())
     seam_view = SeamSwitch(args.seam_url)
     seam_view.start()
@@ -534,7 +715,20 @@ def main():
     looks_ref = []
     try:
         # 1-2: view and detect
-        if not args.plan_only:
+        here = None
+        if args.tag_view == "here" and hasattr(io, "read_pulses"):
+            # 12/20 night (user: "고개 한번 숙이고 용접 ... 완전 바로 붙여"): right after the leg alignment the arm is
+            # already looking at the tags; measure them from there (no move to a view pose and back)
+            here = io.read_pulses()
+            out(step="here", pulses=here)
+        if here is not None:
+            view_p = list(here)
+            q_view = servos.angles(view_p)
+            args.tag_view, args.tag_scan = ",".join(str(v) for v in here), "0"
+            io.q_cmd = q_view.copy()
+        elif args.tag_view == "here":
+            args.tag_view = "501,550,400,90,500"
+        if not args.plan_only and here is None:
             io.send(servos.pulses(q_view), 3.0 * args.slow / 2, q_view)
             io.spin(1.0)
         if io.q_cmd is None:
@@ -552,21 +746,25 @@ def main():
             args.expected = ",".join(f"{v:.4f}" for v in ci)        # trim (--max_len) round the tags' middle
             io.send(servos.pulses(q_view), 1.5 * args.slow / 2, q_view)
             io.spin(args.settle)
-            try:                                                     # for reference only: the depth corner near the tags' seam
-                _, dep = io.frame(time.time())
-                if dep is not None:
-                    sd, why_d = detect(dep, io.K_depth, cam, io.cam_q(q_view)[:cam.n], ci, 0.08)
-                    if sd is not None:
-                        m = 0.5 * (sd.a + sd.b)
-                        dl = s_t.direction / np.linalg.norm(s_t.direction)
-                        off = (m - np.asarray(ci)) - ((m - np.asarray(ci)) @ dl) * dl
-                        out(step="depth_check", off_mm=(off * 1000).round(1),
-                            angle_deg=math.degrees(math.acos(min(1.0, abs(float(dl @ (sd.direction / np.linalg.norm(sd.direction))))))))
-                    else:
-                        out(step="depth_check", found=False, why=why_d)
-            except Exception as e:
-                out(step="depth_check", error=str(e))
             seams = [s_t]
+            try:                         # 12/20 (user: "depth는 초기 계획기"): the depth corner near the tags' seam is the plan
+                _, dep = io.frame(time.time())
+                sd, why_d = (detect(dep, io.K_depth, cam, io.cam_q(q_view)[:cam.n], ci, 0.08) if dep is not None
+                             else (None, "no depth picture"))
+                if sd is not None:
+                    m = 0.5 * (sd.a + sd.b)
+                    dl = s_t.direction / np.linalg.norm(s_t.direction)
+                    off = (m - np.asarray(ci)) - ((m - np.asarray(ci)) @ dl) * dl
+                    ang = math.degrees(math.acos(min(1.0, abs(float(dl @ (sd.direction / np.linalg.norm(sd.direction)))))))
+                    use = args.plan_from == "depth" and np.linalg.norm(off) < 0.01 and ang < 8.0 and sd.length > 0.10
+                    out(step="depth_check", off_mm=(off * 1000).round(1), angle_deg=ang, length_mm=sd.length * 1000,
+                        plan_from="depth" if use else "tags")
+                    if use:
+                        seams = [sd]
+                else:
+                    out(step="depth_check", found=False, why=why_d, plan_from="tags")
+            except Exception as e:
+                out(step="depth_check", error=str(e), plan_from="tags")
         for _ in range(0 if args.tags else 2):
             _, dep = io.frame(time.time())
             if dep is None:
@@ -598,10 +796,13 @@ def main():
             raise RuntimeError(f"servo too hot: {t}")
         yolo = None
         if args.measure == "yolo":
-            from rsp_arm.seam_yolo import SeamYolo
             t_y = time.time()
-            yolo = SeamYolo(args.model, conf=args.yolo_conf, trt_cache=args.trt or None)
-            out(step="yolo", provider=getattr(yolo, "provider", "?"), load_s=round(time.time() - t_y, 1))
+            yolo_th.join()                                    # loaded since the start (12/20 night: no wait here)
+            yolo = yolo_box.get("m")
+            if yolo is None:
+                raise RuntimeError(f"YOLO did not load: {yolo_box.get('err')}")
+            out(step="yolo", provider=getattr(yolo, "provider", "?"), load_s=yolo_box.get("load_s"),
+                waited_s=round(time.time() - t_y, 1))
         # 4: to the start, laser on, aim
         k0 = int(np.argmax(pl.phase == PASS))
         for q in pl.Q[:k0]:
@@ -611,7 +812,8 @@ def main():
         if args.track == "lsq":
             corr = LsqCorrector(seam, rate_hz=args.rate, prior=args.lsq_prior, slope_prior=args.lsq_slope_prior,
                                 reject=args.lsq_reject_mm / 1000, max_rate=args.lsq_rate_mm_s / 1000,
-                                deadband=args.lsq_deadband_mm / 1000)
+                                deadband=args.lsq_deadband_mm / 1000, limit=args.corr_limit_mm / 1000,
+                                gate=args.corr_gate_mm / 1000)
         else:
             corr = DotCorrector(seam, gain=args.gain)
         hows_l = []
@@ -624,19 +826,22 @@ def main():
             """spot and seam in the same picture (dot_follow.look); the colour K for both (depth is registered)."""
             t0 = time.time()
             uv = find_spots(rgb) if rgb is not None else None
-            if dep is None:
+            if dep is None and args.measure != "yolo":
                 return None, {"how": "no_depth", "uv": uv}
             Tc = T_of(cam, io.cam_q(q)[:cam.n])
-            sp_s, info_s = look(seam, uv, dep, io.K_rgb, Tc, beam=beam, beam_tol=args.beam_tol, radius=args.look_radius)
+            if dep is not None:
+                sp_s, info_s = look(seam, uv, dep, io.K_rgb, Tc, beam=beam, beam_tol=args.beam_tol, radius=args.look_radius)
+            else:                                             # 12/20 yolo + plan: no depth needed
+                sp_s, info_s = None, {"how": "no_depth"}
             sp, info = None, {"how": "spot_only"}
             if args.measure == "yolo" and rgb is not None:
                 r = yolo(rgb)
                 if r is None:
                     info = {"how": "no_yolo", "why": "no box"}
                 else:
-                    sp, info = yolo_gap(seam, r.xy, r.kconf, dep, io.K_rgb, Tc, beam)
+                    sp, info = yolo_gap(seam, r.xy, r.kconf, dep, io.K_rgb, Tc, beam, lift=args.yolo_lift)
                     info["yolo"] = {"conf": round(r.conf, 3), "kp": np.round(r.xy, 1).tolist()}
-            if sp is None and args.measure != "spot":                 # yolo found nothing: the depth seam
+            if sp is None and args.measure != "spot" and dep is not None:   # yolo found nothing: the depth seam
                 why_y = info if args.measure == "yolo" else None
                 sp, info = beam_gap(seam, dep, io.K_rgb, Tc, beam, args.dist, radius=args.look_radius + 0.01)
                 if why_y is not None:
@@ -652,7 +857,8 @@ def main():
                     info["spot_check"]["side_mm"] = float(seam_gap_side(seam, sp_s) * 1000)
             hows_l.append(info["how"])
             if rgb is not None:
-                looks["rgb"].append(rgb.copy()); looks["depth"].append(np.asarray(dep, np.float32).copy())
+                looks["rgb"].append(rgb.copy())
+                looks["depth"].append(np.asarray(dep, np.float32).copy() if dep is not None else np.zeros(rgb.shape[:2], np.float32))
                 looks["info"].append(json.dumps({**info, "q": list(map(float, q))}, default=float))
             hit = info.get("spot_check", info)                      # the spot's own distance along the beam
             if hit.get("t_mm") is not None and hit.get("how") not in ("off_beam", "no_pick") and hit["t_mm"] < args.min_hit * 1000:
@@ -660,6 +866,11 @@ def main():
             return sp, {"uv": uv, **info, "look_ms": round(1000 * (time.time() - t0))}
 
         tip0 = pl.tip[k0]
+        q_rest = q_now.copy()                                 # ik_soft pulls joint2..4 back toward this pose
+
+        def ik(p, q):
+            return arm.ik_soft(p, pl.pitch, q, rest=q_rest, w_pitch=args.ik_pitch_w,
+                                pitch_tol_deg=args.ik_pitch_tol) if args.ik == "soft" else arm.ik(p, pl.pitch, q)
         corr.step = args.aim_step
         corr.gain = args.gain
         for it in range(args.aim_iters):
@@ -686,7 +897,9 @@ def main():
             out(step="aim", iter=it, spot=sp, sag_deg=np.degrees(io.sag), **info, **rec)
             if rec["seen"] and abs(rec["side_mm"]) < args.aim_tol * 1000:
                 break
-            q_new, ok = arm.ik(tip0 + corr.offset, pl.pitch, q_now)
+            if not rec["seen"]:                               # no seam where the pass starts (past the plate's end):
+                break                                         # the pass's own looks correct it (12/20 night)
+            q_new, ok = ik(tip0 + corr.offset, q_now)
             if ok:
                 io.send(servos.pulses(q_new), 0.8, q_new)
                 q_now = q_new
@@ -728,7 +941,7 @@ def main():
                 if ph != PASS:
                     break
                 off = corr.offset_at(tip) if hasattr(corr, "offset_at") else corr.offset
-                q_new, ok = arm.ik(tip + off, pl.pitch, q_now)
+                q_new, ok = ik(tip + off, q_now)
                 q_now = q_new if ok else q_now
                 with lock:
                     shared["q"], shared["c"] = q_now.copy(), corr.side

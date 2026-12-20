@@ -60,12 +60,20 @@ def nearest(path: np.ndarray, s_of: np.ndarray, p: np.ndarray) -> tuple[float, n
     return float(s_of[i] + t[i] * math.sqrt(L2[i])), c[i], seg[i] / math.sqrt(L2[i])
 
 
-def plan(arm: Arm, path: np.ndarray, pitch: float, q0=None) -> tuple[np.ndarray, np.ndarray]:
-    """Joint angles for every path point, each solved from the one before. Returns (Q, ok)."""
+def plan(arm: Arm, path: np.ndarray, pitch: float, q0=None, soft_deg: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
+    """Joint angles for every path point, each solved from the one before. Returns (Q, ok).
+    soft_deg > 0: the tool pitch is free within soft_deg of `pitch` (Arm.ik_soft, no pull toward it); the
+    joints move least from point to point and joint2..4 are pulled toward the first point's pose."""
     q = np.array(q0 if q0 is not None else seed(arm, path[0], pitch), float)
     Q, ok = np.zeros((len(path), 5)), np.zeros(len(path), bool)
+    rest = None
     for i, p in enumerate(path):
-        q, ok[i] = arm.ik(p, pitch, q)
+        if soft_deg > 0:
+            q, ok[i] = arm.ik_soft(p, pitch, q, rest=rest, w_pitch=0.0, pitch_tol_deg=soft_deg)
+            if rest is None and ok[i]:
+                rest = q.copy()
+        else:
+            q, ok[i] = arm.ik(p, pitch, q)
         Q[i] = q
     return Q, ok
 

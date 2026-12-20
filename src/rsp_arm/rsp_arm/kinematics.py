@@ -155,6 +155,63 @@ class Arm:
         at_limit = bool(np.any(q[:4] <= self.lower[:4] + 1e-9) or np.any(q[:4] >= self.upper[:4] - 1e-9))
         return q, bool(err.max() < 10 * tol and not at_limit)
 
+    def ik_soft(self, pos, pitch: float, q0, rest=None, pitch_tol_deg: float = 12.0, w_pitch: float = 0.3,
+                w_rest=(0.0, 0.2, 1.0, 0.2), roll: float = 0.0, iters: int = 30, tol: float = 2e-5):
+        """ik() with the tool pitch soft: the tip POSITION is exact, the pitch only pulled toward `pitch` and kept
+        within pitch_tol_deg, and the joints spread the move instead of one branch swinging.
+
+        Why (12/20, 340 mm run): with the pitch held at 40 deg the arm is nearly stretched there; the tip moved
+        3 mm along the seam and the elbow (joint3) swung 10-20 deg back and forth (Jacobian condition 100-400,
+        1e9 at the end where the elbow went straight). The servos did not follow those swings at the row rate and
+        the laser sat 10-18 mm off the seam in blocks of 4-6 rows. With one free degree (the pitch) the solver
+        picks, of all poses that put the tip there, the one with the smallest weighted change from q0 plus a pull
+        of joint2..4 toward `rest` (the pose at the start of the pass; joint3 weighted most, so the elbow stays
+        bent) and of the pitch toward the one asked.
+
+        Each step: minimise |dq|^2 + w_pitch (pitch + jp dq - want)^2 + sum w_rest (q + dq - rest)^2 subject to
+        Jp dq = position error (a 7x7 KKT system). Returns (q, ok); ok as ik() plus the pitch within its band.
+        Falls back to ik() (pitch held) when it does not converge."""
+        if self.fixed:
+            return self.ik(pos, pitch, q0, roll, iters=60, tol=tol)
+        q = np.array(q0, dtype=float)
+        q[4] = roll
+        rest = q.copy() if rest is None else np.asarray(rest, float)
+        wr = np.asarray(w_rest, float)
+        pos = np.asarray(pos, float)
+        for _ in range(iters):
+            pp = self.pose(q)
+            e = pos - pp[:3]
+            J = np.zeros((4, 4))
+            for k in range(4):
+                d = q.copy()
+                d[k] += 1e-6
+                J[:, k] = (self.pose(d) - pp) / 1e-6
+            Jp, jp = J[:3], J[3]
+            # minimise 1/2 dq' H dq + g' dq with Jp dq = e
+            H = np.eye(4) * (1.0 + 1e-6) + w_pitch * np.outer(jp, jp) + np.diag(wr)
+            g = (q[:4] - np.asarray(q0, float)[:4]) + w_pitch * jp * (pp[3] - pitch) + wr * (q[:4] - rest[:4])
+            KKT = np.zeros((7, 7))
+            KKT[:4, :4], KKT[:4, 4:], KKT[4:, :4] = H, Jp.T, Jp
+            try:
+                dq = np.linalg.solve(KKT, np.concatenate([-g, e]))[:4]
+            except np.linalg.LinAlgError:
+                break
+            m = np.abs(dq).max()
+            if m > 0.2:
+                dq *= 0.2 / m
+            new = np.clip(q[:4] + dq, self.lower[:4], self.upper[:4])
+            done = np.abs(new - q[:4]).max() < 1e-7
+            q[:4] = new
+            if done and np.abs(e).max() < tol:
+                break
+        pp = self.pose(q)
+        at_limit = bool(np.any(q[:4] <= self.lower[:4] + 1e-9) or np.any(q[:4] >= self.upper[:4] - 1e-9))
+        ok = (np.abs(pos - pp[:3]).max() < 10 * tol and abs(pp[3] - pitch) <= math.radians(pitch_tol_deg)
+              and not at_limit)
+        if not ok:
+            return self.ik(pos, pitch, q0, roll)
+        return q, True
+
     def _ik_held(self, q, want, iters: int, tol: float):
         """ik() with joints held (freeze()): the free ones of joint1..joint4 solve the position only."""
         free = [k for k in range(4) if k not in self.fixed]

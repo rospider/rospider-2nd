@@ -47,6 +47,8 @@ class WeldParams:
     max_speed: float = 0.6        # rad/s of any joint between two targets: faster steps are split (_retime)
     coarse: int = 10              # the first try of each pitch uses every coarse-th point of the pass
     full_tries: int = 6           # candidates solved on the whole pass, best of the coarse try first
+    soft_pitch_deg: float = 0.0   # > 0: the pitch is free within this of the candidate's (Arm.ik_soft), 12/20
+    direction: str = "any"        # "a_to_b": only from seam.a to seam.b (12/20 user: always left to right)
 
 
 @dataclass
@@ -98,7 +100,7 @@ def plan_weld(arm: Arm, seam: Seam, params: WeldParams | None = None, q_start=No
     # direction x pitch is tried on every `coarse`-th point of the pass first; the full pass is solved
     # only for the candidates in the order of that try, until one is good.
     best, cands, lines = None, [], {}
-    for rev in (False, True):
+    for rev in ((False,) if pr.direction == "a_to_b" else (False, True)):
         a, b = (seam.b, seam.a) if rev else (seam.a, seam.b)
         d = (b - a) / np.linalg.norm(b - a)
         a, b = a + pr.end_margin * d, b - pr.end_margin * d
@@ -108,13 +110,13 @@ def plan_weld(arm: Arm, seam: Seam, params: WeldParams | None = None, q_start=No
         for pitch in pitches:
             if not 0.0 < pitch < math.pi / 2:
                 continue
-            Qc, okc = ik_path(arm, sub, pitch, seed(arm, sub[0], pitch))
+            Qc, okc = ik_path(arm, sub, pitch, seed(arm, sub[0], pitch), pr.soft_pitch_deg)
             cands.append((-float(okc.mean()), abs(pitch - wanted), rev, pitch))
     cands.sort(key=lambda c: (c[0], c[1], c[2]))
     approach_failed = 0
     for neg_share, _, rev, pitch in cands[:pr.full_tries]:
         weld = lines[rev]
-        Q, ok = ik_path(arm, weld, pitch, seed(arm, weld[0], pitch))
+        Q, ok = ik_path(arm, weld, pitch, seed(arm, weld[0], pitch), pr.soft_pitch_deg)
         jump = np.abs(np.diff(Q, axis=0)).max() if len(Q) > 1 else 0.0
         good = bool(ok.all() and jump < pr.max_joint_step)
         share = float(ok.mean())
@@ -125,9 +127,9 @@ def plan_weld(arm: Arm, seam: Seam, params: WeldParams | None = None, q_start=No
             out0, out1 = -tool_axis(arm, Q[0]), -tool_axis(arm, Q[-1])
             app = _line(weld[0] + pr.approach * out0, weld[0], pr.approach_speed / pr.rate)
             ret = _line(weld[-1], weld[-1] + pr.approach * out1, pr.approach_speed / pr.rate)
-            Qa, oka = ik_path(arm, app[::-1], pitch, Q[0])
+            Qa, oka = ik_path(arm, app[::-1], pitch, Q[0], pr.soft_pitch_deg)
             Qa, oka = Qa[::-1], oka[::-1]
-            Qr, okr = ik_path(arm, ret, pitch, Q[-1])
+            Qr, okr = ik_path(arm, ret, pitch, Q[-1], pr.soft_pitch_deg)
             if not (oka.all() and okr.all()):
                 approach_failed += 1
                 good = False
