@@ -32,6 +32,9 @@ IO="${IO:-board}"   # 12/20 사용자: "스택 바꾸면서 지연 없애고 통
 MAX_LEN="${MAX_LEN:-0}"   # 12/20 사용자: "끝에서 끝까지": 판 전체(태그 선 40 cm). 예전 기본 0.24
 ALIGN_SPEED="${ALIGN_SPEED:-1.3}"   # 12/20 사용자: choi 정렬보다 약간 빠르게 (다리 움직임 시간 / 1.3)
 # ALIGN_YES=1: weld_run 의 "다리가 일어선다, y" 확인을 묻지 않음 (사용자가 이미 지시했을 때)
+# 12/21 멀리서 걷기 (사용자: "보폭을 좀 늘려서 걷게 하고 가까울 때 세밀하게"): ALIGN_STRIDE_MM(기본 60) 보폭으로
+#   ALIGN_FAR_MM(기본 1000) 안이면 걸어 온다. ALIGN_FINE_MM(기본 40) 안에서는 choi 의 세밀 맞추기. ALIGN_TEMP_STOP: 다리 온도
+#   멈춤(빈 값 = choi 의 65 C). 팔 온도는 weld_follow 인자 --temp_max 를 뒤에 붙여 준다
 # ALIGN_FORCE=1: 팔이 READY 에서 60° 넘게 벗어나도 진행 (--force). 팔은 ALIGN_ARM_DEG_S(기본 15°/s) 이하로 천천히
 
 echo "== 1. 서보 보드 확인 ($J)"
@@ -58,7 +61,7 @@ if [ "$SKIP_ALIGN" != 1 ]; then
       -C "$PWD/tools/jetson/tag" align_fast.py -C "$PWD/$(dirname "$STAND_POSE_JSON")" "$(basename "$STAND_POSE_JSON")" \
     | ssh "$J" "mkdir -p $WD && rm -rf $WD/rsp_deploy && tar -xf - -C $WD" || exit 1
   echo "== 3. 다리로 자리 맞추기 (choi 보다 x${ALIGN_SPEED} 빠르게): 골 가운데를 몸통 앞 ${ALIGN_X} mm, 정면, 평행"
-  ssh -tt "$J" "zsh -ic 'cd $WD && ALIGN_POSE=$WD/$(basename "$STAND_POSE_JSON") ALIGN_SPEED=$ALIGN_SPEED python3 align_fast.py $WD --policy policy/weld_B.npz --armed --survey-only \
+  ssh -tt "$J" "zsh -ic 'cd $WD && ALIGN_POSE=$WD/$(basename "$STAND_POSE_JSON") ALIGN_SPEED=$ALIGN_SPEED ALIGN_STRIDE_MM=${ALIGN_STRIDE_MM:-60} ALIGN_FAR_MM=${ALIGN_FAR_MM:-1000} ALIGN_FINE_MM=${ALIGN_FINE_MM:-40} ALIGN_TEMP_STOP=$ALIGN_TEMP_STOP python3 align_fast.py $WD --policy policy/weld_B.npz --armed --survey-only \
 --align auto --align-x-mm $ALIGN_X --marker-dict DICT_APRILTAG_36h11 --marker-mm 35 --markers $TAGS --base-height 0.135 ${ALIGN_YES:+--yes} ${ALIGN_FORCE:+--force}'"
   rc=$?
   if [ $rc -ne 0 ]; then

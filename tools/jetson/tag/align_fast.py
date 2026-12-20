@@ -37,9 +37,90 @@ sys.argv[0] = os.path.join(D, "weld_run.py")
 
 import numpy as np  # noqa: E402
 
-import weld_run as R  # noqa: E402
+# 7. Far walking (12/21 user: "보폭을 좀 늘려서 걷게 하고 가까울 때 세밀하게 조정"). Their loop stops when the goal
+# is more than 30 cm / 25 deg away and walks 20 mm a cycle (shift the body, then re-step to the home spot). Two lines
+# of their main() are swapped at load time (their file is not changed; the load fails if the lines are not found):
+#   - the far limit -> ALIGN_FAR_MM (default 1000) / ALIGN_FAR_DEG (default 45);
+#   - the step plan -> _far_plan below: farther than ALIGN_FINE_MM (default 40) it first steps each tripod AHEAD of
+#     home by half a stride, then shifts the body a whole stride (ALIGN_STRIDE_MM, default 60; the feet end half a
+#     stride behind home, inside their 35 mm reach either way), then re-steps home. Closer than ALIGN_FINE_MM their
+#     own fine plan (one shift when it fits, else 20 mm) runs unchanged.
+FAR_M = float(os.environ.get("ALIGN_FAR_MM", "1000")) / 1000.0
+FAR_DEG = float(os.environ.get("ALIGN_FAR_DEG", "45"))
+STRIDE_M = float(os.environ.get("ALIGN_STRIDE_MM", "60")) / 1000.0
+FINE_M = float(os.environ.get("ALIGN_FINE_MM", "40")) / 1000.0
+_SWAPS = [
+    ("if e_xy > 0.30 or e_ps > math.radians(25):",
+     "if e_xy > _FAR_M or e_ps > math.radians(_FAR_DEG):"),
+    ("""                        sc = min(1.0, mover.STEP_D / max(e_xy, 1e-9))
+                        dd, pp = d * sc, float(np.clip(dpsi, -mover.STEP_PSI, mover.STEP_PSI))
+                        plan = ([("recenter",)] if not mover.at_nominal() else []) + [("shift", dd, pp), ("recenter",)]""",
+     """                        dd, pp, plan = _far_plan(mover, d, dpsi, e_xy)"""),
+    ("""why_m = mover.recenter() if stp[0] == "recenter" else mover.shift(stp[1], stp[2])""",
+     """why_m = (mover.recenter() if stp[0] == "recenter" else mover.lead(stp[1], stp[2]) if stp[0] == "lead"
+                                 else mover.shift(stp[1], stp[2]))"""),
+]
+_src = open(os.path.join(D, "weld_run.py"), encoding="utf-8").read()
+for _old, _new in _SWAPS:
+    if _src.count(_old) != 1:
+        sys.exit(f"align_fast: weld_run.py changed, line not found once: {_old.strip()[:60]}")
+    _src = _src.replace(_old, _new)
+import types  # noqa: E402
+
+R = types.ModuleType("weld_run")
+R.__file__ = os.path.join(D, "weld_run.py")
+R._FAR_M, R._FAR_DEG = FAR_M, FAR_DEG
+sys.modules["weld_run"] = R
+exec(compile(_src, R.__file__, "exec"), R.__dict__)
 
 S, L = R.S, R.L
+
+
+def _far_plan(mover, d, dpsi, e_xy):
+    """-> (body move dd, turn pp, plan). Their fine plan near the goal, a long stride far from it."""
+    if e_xy > FINE_M:
+        pp = float(np.clip(dpsi, -mover.STEP_PSI, mover.STEP_PSI))
+        s = min(STRIDE_M, e_xy - FINE_M / 2)
+        while s > mover.STEP_D:
+            dd = d * (s / e_xy)
+            f_lead = L.shifted_feet(L.NOMINAL, -dd / 2, -pp / 2)
+            f_end = L.shifted_feet(f_lead, dd, pp)
+            if (L.reach_ok(f_lead)[0] and L.reach_ok(f_end)[0]
+                    and L.solve(f_lead, mover.q)[1] is None and L.solve(f_end, mover.q)[1] is None):
+                print(f"  보폭 {s * 1000:.0f} mm (남은 {e_xy * 1000:.0f} mm)", flush=True)
+                return dd, pp, [("lead", dd, pp), ("shift", dd, pp), ("recenter",)]
+            s *= 0.8
+    sc = min(1.0, mover.STEP_D / max(e_xy, 1e-9))
+    dd, pp = d * sc, float(np.clip(dpsi, -mover.STEP_PSI, mover.STEP_PSI))
+    return dd, pp, ([("recenter",)] if not mover.at_nominal() else []) + [("shift", dd, pp), ("recenter",)]
+
+
+def _lead(self, dd, pp):
+    """Step each tripod (feet lifted LIFT) to half a stride ahead of home, as their recenter steps to home."""
+    f_lead = L.shifted_feet(L.NOMINAL, -np.asarray(dd, float) / 2, -pp / 2)
+    for grp in (L.TRIPOD_A, L.TRIPOD_B):
+        f0 = self.feet()
+        f1 = dict(f0)
+        for leg in grp:
+            f1[leg] = f_lead[leg].copy()
+        why = self._go(f0, f1, 0.9, "다리 앞으로 딛기", swing=grp) or self._verify("다리 앞으로 딛기")
+        if why:
+            return why
+        if not self.legs.check_temp(3):
+            return "다리 과열"
+    return None
+
+
+R._far_plan = _far_plan
+R.LegMover.lead = _lead
+if "--align-max" not in sys.argv:
+    sys.argv += ["--align-max", "40"]
+
+# 8. Temperature stop (12/21 user: "온도 제한 다 풀고 해봐"): ALIGN_TEMP_STOP replaces their leg stop (65 C) in the
+# check before standing and between steps. Empty: theirs.
+if os.environ.get("ALIGN_TEMP_STOP"):
+    R.LegHold.TEMP_STOP = int(os.environ["ALIGN_TEMP_STOP"])
+    print(f"[align_fast] leg temperature stop {R.LegHold.TEMP_STOP} C", flush=True)
 
 # 1. faster leg moves
 _go = R.LegMover._go
