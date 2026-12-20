@@ -271,6 +271,43 @@ def foot_slide(env, sensor_cfg: SceneEntityCfg, asset_cfg: SceneEntityCfg, min_f
     return (v * (f.norm(dim=-1) > min_force).float()).sum(dim=1)
 
 
+class heading_keep(ManagerTermBase):
+    """12/16 r1l: heading lost while told to go straight. Negative weight.
+
+    r1i turned about 0.5 deg/s to the left when told to walk straight without a heading hold (12/16,
+    eval_flat): 3 deg and 6 cm per metre, which the robot shows because nothing holds the heading
+    there. The yaw-rate terms barely see it (avg_yaw keeps 92 % at that error) and on the stair set
+    the heading hold of the command corrects it for the policy. This term remembers the yaw at the
+    moment a straight command starts (motion commanded, yaw rate exactly 0: the flat columns'
+    forward, backward and sideways commands and the backward part of the set plan; not the heading
+    hold, whose yaw rate is computed) and returns ((yaw - that yaw) / std)^2, capped at `cap`.
+    The error grows with time, so a slow constant turn costs more the longer it goes on.
+    """
+
+    def __init__(self, cfg, env):
+        super().__init__(cfg, env)
+        n = env.num_envs
+        self.ref = torch.zeros(n, device=env.device)
+        self.prev = torch.zeros(n, 3, device=env.device)
+        self.active = torch.zeros(n, dtype=torch.bool, device=env.device)
+
+    def reset(self, env_ids=None):
+        self.active[slice(None) if env_ids is None else env_ids] = False
+
+    def __call__(self, env, std: float, cap: float, command_name: str = "base_velocity",
+                 asset_cfg: SceneEntityCfg = SceneEntityCfg("robot")) -> torch.Tensor:
+        cmd = env.command_manager.get_command(command_name)
+        yaw = env.scene[asset_cfg.name].data.heading_w
+        straight = (cmd[:, 2] == 0.0) & (cmd[:, :2].norm(dim=1) > 0.02)
+        new = straight & (~self.active | ((cmd - self.prev).abs().amax(dim=1) > 1e-6))
+        self.ref = torch.where(new, yaw, self.ref)
+        self.active = straight
+        self.prev = cmd.clone()
+        d = yaw - self.ref
+        err = torch.atan2(torch.sin(d), torch.cos(d))
+        return torch.where(straight, (err / std).square().clamp(max=cap), torch.zeros_like(err))
+
+
 def stance_long(env, sensor_cfg: SceneEntityCfg, after: float, span: float,
                 command_name: str = "base_velocity") -> torch.Tensor:
     """Mean over feet of (contact time - after) / span, clipped to 0..1, while a motion is commanded."""
@@ -597,6 +634,10 @@ class RspScratchMixedV1EnvCfg(RspMixedV5EnvCfg):
             r.foot_slide = RewTerm(func=foot_slide, weight=w, params={
                 "sensor_cfg": SceneEntityCfg("contact_forces", body_names=FEET),
                 "asset_cfg": SceneEntityCfg("robot", body_names=FEET)})
+        w = _f("RSP_HEADKEEP_W", 0.0)                                           # 12/16 r1l: heading_keep
+        if w != 0.0:
+            r.heading_keep = RewTerm(func=heading_keep, weight=w, params={
+                "std": _f("RSP_HEADKEEP_STD", 0.1), "cap": _f("RSP_HEADKEEP_CAP", 4.0)})
         r.flat_orientation.weight = -1.0
         r.stand_pose.weight = _f("RSP_STAND_W", -2.0)
         r.lateral_offset, r.lateral_speed = old.lateral_offset, old.lateral_speed

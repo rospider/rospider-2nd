@@ -10,7 +10,7 @@ import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from rsp_policy_runner.core import Contract, ObsBuilder, Safety, TripodPrior  # noqa: E402
-from rsp_policy_runner.perception import FrontScan, centerline_wz  # noqa: E402
+from rsp_policy_runner.perception import FrontScan, HeadingHold, centerline_wz, yaw_of  # noqa: E402
 
 LEGS = ["LF", "LM", "LR", "RF", "RM", "RR"]
 NAMES = [f"{p}_{l}_joint" for p in ("coxa", "femur", "tibla") for l in LEGS]
@@ -92,6 +92,24 @@ def test_centerline():
     assert centerline_wz(0.0, 0.0, None) == 0.0
     assert centerline_wz(0.0, 0.0, 0.1) < 0          # left of the line: turn right
     assert abs(centerline_wz(0.0, 0.0, 10.0)) <= 0.35 + 1e-9
+
+
+def test_heading_hold():
+    h = HeadingHold(k=1.0, wz_max=0.3)
+    fwd = np.array([0.15, 0.0, 0.0])
+    assert yaw_of((0.0, 0.0, math.sin(0.25), math.cos(0.25))) == pytest.approx(0.5)
+    assert h.step(fwd, 0.2)[2] == 0.0                  # the heading at the start is kept
+    assert h.step(fwd, 0.25)[2] == pytest.approx(-0.05)  # turned left: turn right
+    assert h.step(np.array([0.22, 0.0, 0.0]), 0.25)[2] == pytest.approx(-0.05)  # new speed, same heading
+    assert h.step(fwd, 1.5)[2] == pytest.approx(-0.3)   # capped
+    assert h.step(fwd, 0.2 - 3.0)[2] == pytest.approx(0.3)  # across +-pi: the short way
+    turn = np.array([0.15, 0.0, 0.2])
+    assert np.array_equal(h.step(turn, 0.9), turn) and h.ref is None   # a turn command lets go
+    assert h.step(fwd, 0.9)[2] == 0.0                  # and the next straight command takes a new heading
+    assert np.array_equal(h.step(np.zeros(3), 1.0), np.zeros(3)) and h.ref is None   # stop lets go
+    assert np.array_equal(h.step(fwd, None), fwd)       # no orientation: no hold
+    out = h.step(fwd, 0.0)
+    assert out is not fwd and fwd[2] == 0.0             # the caller's command is not changed
 
 
 REPO = pathlib.Path(__file__).resolve().parents[3]

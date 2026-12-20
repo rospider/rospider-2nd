@@ -20,7 +20,11 @@ command: the node's own last target), residual_scale [1.0: share of the policy's
 that is applied, 0 = the tripod prior alone; can be changed while running], lowpass_hz, input_timeout,
 cmd_timeout [0.5 s without cmd_vel = zero command; 0 = keep the last command], gait_hz [step rate of
 the gait clock; 0 = the rate in policy.json; only for a policy trained over a range of rates, RSP_CLOCK_HZ;
-can be changed while running], obs_log (CSV of observation and action per tick).
+can be changed while running], obs_log (CSV of observation and action per tick),
+heading_hold [false: while the command asks for motion with no turn, keep the IMU yaw it started at and
+make the turn command from the error, as the training command did on the stair set (perception.HeadingHold,
+12/16: r1i turns about 0.5 deg/s left otherwise); can be changed while running], heading_k [1.0],
+heading_wz_max [0.3 rad/s].
 """
 from __future__ import annotations
 
@@ -35,6 +39,7 @@ from sensor_msgs.msg import Imu, JointState
 from std_msgs.msg import Float32, Float32MultiArray
 
 from .core import Contract, ObsBuilder, Safety, TripodPrior, quat_rotate_inverse, urdf_joint_limits
+from .perception import HeadingHold, yaw_of
 
 GRAVITY = np.array([0.0, 0.0, -1.0])
 
@@ -54,6 +59,9 @@ class PolicyRunner(Node):
         p("cmd_timeout", 0.5)
         p("gait_hz", 0.0)
         p("obs_log", "")
+        p("heading_hold", False)
+        p("heading_k", 1.0)
+        p("heading_wz_max", 0.3)
         d = pathlib.Path(self.get_parameter("policy_dir").value)
         if not (d / "policy.onnx").exists() or not (d / "policy.json").exists():
             raise RuntimeError(f"policy_dir {d} needs policy.onnx and policy.json (rl/scripts/export_policy.py)")
@@ -75,6 +83,8 @@ class PolicyRunner(Node):
         self.last_action = np.zeros(n)
         self.ang_vel, self.grav, self.cmd = np.zeros(3), GRAVITY.copy(), np.zeros(3)
         self.front = None
+        self.yaw = None
+        self.hold = HeadingHold()
         self.was_on = False
         self.t_imu = self.t_joint = 0.0
         self.t_cmd = 0.0
@@ -97,6 +107,8 @@ class PolicyRunner(Node):
         self.ang_vel = np.array([m.angular_velocity.x, m.angular_velocity.y, m.angular_velocity.z])
         q = m.orientation
         self.grav = quat_rotate_inverse((q.x, q.y, q.z, q.w), GRAVITY)
+        has_q = m.orientation_covariance[0] >= 0 and (q.x, q.y, q.z, q.w) != (0.0, 0.0, 0.0, 0.0)
+        self.yaw = yaw_of((q.x, q.y, q.z, q.w)) if has_q else None
         self.t_imu = time.monotonic()
 
     def _cmd(self, m: Twist):
@@ -126,6 +138,7 @@ class PolicyRunner(Node):
         self.obs.reset()
         self.safety.prev = None
         self.prior.phase = 0.0
+        self.hold.ref = None
 
     def _tick(self):
         if not self.get_parameter("enabled").value:
@@ -143,6 +156,12 @@ class PolicyRunner(Node):
         t_out = float(self.get_parameter("cmd_timeout").value)
         old = t_out > 0 and now - self.t_cmd > t_out
         cmd = np.zeros(3) if stale or old else self.cmd
+        if self.get_parameter("heading_hold").value and not stale:
+            self.hold.k = float(self.get_parameter("heading_k").value)
+            self.hold.wz_max = float(self.get_parameter("heading_wz_max").value)
+            cmd = self.hold.step(cmd, self.yaw)
+        else:
+            self.hold.ref = None
         hz = float(self.get_parameter("gait_hz").value)
         self.prior.p["freq_hz"] = hz if hz > 0 else self.freq_hz
         values = {"base_ang_vel": self.ang_vel, "projected_gravity": self.grav, "velocity_commands": cmd,

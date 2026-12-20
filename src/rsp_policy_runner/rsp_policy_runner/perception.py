@@ -73,6 +73,39 @@ def centerline_wz(yaw: float, line_heading: float, lat: float | None, lookahead:
     return max(-wz_max, min(wz_max, k * err))
 
 
+def yaw_of(q) -> float:
+    """Yaw [rad] of a quaternion (x, y, z, w)."""
+    x, y, z, w = q
+    return math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
+
+
+class HeadingHold:
+    """IMU heading hold for straight commands (12/16).
+
+    The policies learned to follow a yaw-rate command, and on the stair set the training command held the
+    heading: wz = clip(k x heading error, +-wz_max). r1i turns about 0.5 deg/s to the left when nothing holds
+    it (eval_flat, docs/design/scratch-plan.md 6.9). Here, while the command asks for motion with no turn,
+    the yaw at the moment it started is kept and the turn command is made from the error, as in training.
+    A turn command, a stop, or a missing orientation lets go; the next straight command takes a new heading.
+    A change of speed or direction without a turn keeps the heading.
+    """
+
+    def __init__(self, k: float = 1.0, wz_max: float = 0.3, min_speed: float = 0.01, turn_eps: float = 1e-3):
+        self.k, self.wz_max, self.min_speed, self.turn_eps = k, wz_max, min_speed, turn_eps
+        self.ref: float | None = None
+
+    def step(self, cmd: np.ndarray, yaw: float | None) -> np.ndarray:
+        straight = abs(cmd[2]) < self.turn_eps and math.hypot(cmd[0], cmd[1]) > self.min_speed
+        if not straight or yaw is None:
+            self.ref = None
+            return cmd
+        if self.ref is None:
+            self.ref = yaw
+        out = np.array(cmd, dtype=np.float64)
+        out[2] = centerline_wz(yaw, self.ref, None, k=self.k, wz_max=self.wz_max)
+        return out
+
+
 def depth_to_points(depth_m: np.ndarray, fx: float, fy: float, cx: float, cy: float, stride: int = 4,
                     z_min: float = 0.05, z_max: float = 1.5) -> np.ndarray:
     """Depth image (metres, optical frame z forward) -> (M, 3) points in the optical frame."""
