@@ -278,6 +278,8 @@ J=$J tools/jetson/seam_view.sh                               # http://<젯슨>:8
 - `weld_follow.sh`는 `src/rsp_arm`, 레이저 도구 URDF, `servos_arm.yaml`, `weld_follow.py`, YOLO 모델(기본 `jigseam2`, `SEAM_MODEL`로 바꿈)을 함께 복사합니다. 기록은 PC `data/outputs/weld_real/run_<시각>.jsonl`, 측정 사진은 `_looks.npz`.
 - 녹화는 초당 약 18 MB입니다(12/17: 12분에 13 GB). 젯슨 디스크(116 GB, 12/20 기준 75 % 사용)를 보고 PC로 옮깁니다.
 - 젯슨이 배터리로 자주 꺼집니다(12/17 두 번). `/tmp`가 비므로 스크립트는 매번 다시 복사합니다.
+- 12/20 저녁부터 `weld_follow.sh`는 기본으로 젯슨 본체(`HOST=1`, `~/rsp_ws/weld`, TensorRT)에서 돕니다. 서보 명령은 그대로 `rsp` 컨테이너 드라이버로 갑니다. 이전처럼 컨테이너에서 돌리려면 `HOST=0`.
+- AprilTag 정렬 + 긋기: `J=$J tools/jetson/weld_tag_walk.sh --plan_only`(로봇이 걷습니다, 사용자 승인 후). choi 정렬 코드는 `~/rsp_ws/weld/deploy`에 복사해 돌리고 그쪽 `/home/ubuntu/deploy`는 건드리지 않습니다. 다리 속도 `ALIGN_SPEED`(기본 1.3). [final-plan.md](../design/final-plan.md) 8.32.
 - `pkill -f <이름>`을 `ssh`나 `bash -c` 안에서 쓰면 자기 셸의 명령줄에도 맞아 자신을 끕니다. `pkill -f [s]eam_view.py`처럼 씁니다.
 
 ## 결정 사항

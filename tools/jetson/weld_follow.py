@@ -18,6 +18,12 @@ tools/jetson/weld_follow.sh, which copies this file, src/rsp_arm and the URDF in
 --plan_only stops after 3 (nothing moves; the arm must already be at --view). --replay npz (PC): 2-3 from a
 saved frame (tools/jetson/frame_grab.py output) with no ROS at all.
 
+12/20 from choi (rospider-rl ff9bce4, rl/deploy/weld_yolo_tag): --tags finds the seam from two AprilTags on the jig
+wall instead of the depth corner (tag pose from its corners + the arm's camera pose, rise_mm straight down = a seam
+point, the line through the two = the seam; module tools/jetson/tag/rsp_tag, a copy of theirs); --track lsq (default)
+fits one straight line to all looks (least squares, outliers dropped, rate limited) instead of DotCorrector;
+--trt runs YOLO with TensorRT when this runs on the Jetson host; SIGTERM/SIGHUP act as Ctrl+C.
+
 Every step is one JSON line on stdout. Ctrl+C: laser off, the arm holds where it is.
 Seam view (12/20): while this runs, the TensorRT seam viewer (tools/jetson/seam_view.py, on the Jetson host at
 --seam_url) is switched on, so the dashboard's arm camera shows the detected seam; off at the end (it also goes
@@ -62,7 +68,7 @@ def parse():
     ap.add_argument("--expected", default="0.34,0.0,0.09", help="roughly where the seam is, base_link [m]")
     ap.add_argument("--radius", type=float, default=0.15)
     ap.add_argument("--max_len", type=float, default=0.0, help="pass length at most [m]; 0 = the whole seam found, start to end")
-    ap.add_argument("--dist", type=float, default=0.10, help="spot distance past the laser exit [m]")
+    ap.add_argument("--dist", type=float, default=0.10, help="spot distance past the laser exit [m]; 12/20 (choi): with the seam ~0.47 m in front (tag alignment) use 0.25: at 0.10 the camera was 15-19 cm from the seam, too close for depth (~28 cm), so YOLO keypoints could not be lifted to 3D")
     ap.add_argument("--standoff", type=float, default=0.003)
     ap.add_argument("--speed", type=float, default=0.010)
     ap.add_argument("--rate", type=float, default=10.0, help="arm commands per second in the pass")
@@ -96,6 +102,26 @@ def parse():
     ap.add_argument("--plan_only", action="store_true")
     ap.add_argument("--seam_url", default="http://127.0.0.1:8090/seam",
                     help="the seam viewer's switch, on while this runs (empty: leave it alone)")
+    ap.add_argument("--track", default="lsq", choices=["lsq", "dot"],
+                    help="12/20 lsq: the seam is straight, so every usable look is a sample of the side correction the tool "
+                         "needs at that place; a least-squares line through all of them (bad ones dropped) is followed, "
+                         "rate limited. dot: weld_follow's DotCorrector (a share of each look's error)")
+    ap.add_argument("--lsq_prior", type=float, default=0.5, help="weight of the tag seam (correction 0) in looks")
+    ap.add_argument("--lsq_slope_prior", type=float, default=2.0, help="weight of 'no slope' in looks at a 10 cm lever")
+    ap.add_argument("--lsq_reject_mm", type=float, default=6.0, help="a sample farther than max(this, 3 robust sigma) from the line is dropped")
+    ap.add_argument("--lsq_rate_mm_s", type=float, default=15.0, help="most the commanded correction changes per second")
+    ap.add_argument("--lsq_deadband_mm", type=float, default=0.4, help="changes smaller than this are not sent (no servo dither)")
+    ap.add_argument("--trt", default="", help="TensorRT engine folder (Jetson host's onnxruntime): YOLO in ~24 ms instead of ~0.6 s; empty = CPU/CUDA")
+    ap.add_argument("--tags", default="", help="empty: the seam from depth (as before). 12/20 (choi): the seam from two AprilTags on the jig wall, e.g. 2:100:62.5,3:-100:62.5 (tag centre 62.5 mm above the seam, user ruler): 'ID:along_mm:rise_mm,...' (along: robot's left +), e.g. 2:100:70,3:-100:70")
+    ap.add_argument("--tag_dict", default="DICT_APRILTAG_36h11")
+    ap.add_argument("--tag_mm", type=float, default=35.0, help="the measured black square's side [mm] (12/20 tags: the innermost, 35)")
+    ap.add_argument("--tag_len", type=float, default=0.40, help="seam length the tags stand for [m] (then cut to --max_len round its middle)")
+    ap.add_argument("--tag_frames", type=int, default=8, help="colour pictures per arm pose")
+    ap.add_argument("--tag_view", default="501,550,400,90,500",
+                    help="joint1..5 pulses to look at the tags from (12/20: the camera 0.30 m up, 0.135 m ahead -> both tags 200 mm "
+                         "apart in the picture for a seam 0.32~0.40 m ahead, 0.10~0.20 m up; --view is too close, 0.21 m)")
+    ap.add_argument("--tag_scan", default="0,-40,40", help="joint1 pulse offsets from --tag_view to try until both tags are seen")
+    ap.add_argument("--tag_pair_tol", type=float, default=20.0, help="stop if the two tags are this far from their known spacing [mm]")
     ap.add_argument("--replay", default="", help="PC: a frame_grab npz; detect and plan only, no ROS")
     return ap.parse_args()
 
@@ -124,6 +150,106 @@ class Servos:
 def seam_gap_side(seam, p):
     from rsp_arm.gap import seam_gap
     return seam_gap(seam, p).side
+
+
+class LsqCorrector:
+    """12/20 (user: 실시간 depth + YOLO 추종, 오차제곱 평균 smoothing). The seam is straight, so every usable look is one
+    sample of the side correction the tool needs at that place along the seam:
+        c = (correction in the arm when the picture was taken) - (side error of the beam from the seam in that picture).
+    A line c(a) = c0 + k (a - a_ref) is fitted to all samples by least squares, with the tag seam as a weak prior
+    (c0 = 0 with weight `prior` looks, k = 0 with weight `slope_prior` looks at a 10 cm lever); samples farther than
+    max(reject, 3 robust sigma) from the line are dropped and the line refitted. The command follows the line at the
+    tool's place, at most max_rate [m/s] and not for changes under the deadband. Same interface as DotCorrector
+    (update, seek, offset, side, lost, log; gain/step are ignored) plus target_at(tip) and offset_at(tip)."""
+
+    def __init__(self, seam, rate_hz=10.0, prior=0.5, slope_prior=2.0, reject=0.006, max_rate=0.015,
+                 deadband=0.0004, limit=0.060, gate=0.080, seek_step=0.008):
+        from rsp_arm.gap import seam_axes
+        self.seam = seam
+        self.d, self.s_ax, _ = seam_axes(seam)
+        self.rate_hz, self.prior, self.slope_prior = rate_hz, prior, slope_prior
+        self.reject, self.max_rate, self.deadband = reject, max_rate, deadband
+        self.limit, self.gate, self.seek_step = limit, gate, seek_step
+        self.samples: list = []                     # (along, c) [m]
+        self.keep = np.zeros(0, bool)
+        self.c0, self.k, self.a_ref = 0.0, 0.0, 0.5 * seam.length
+        self.side = 0.0                             # the correction commanded now [m]
+        self.applied = 0.0                          # set by the caller: the correction when the measured picture was taken
+        self.lost, self.log, self.rms = 0, [], None
+        self.gain = self.step = 0.0
+
+    @property
+    def offset(self) -> np.ndarray:
+        return self.side * self.s_ax
+
+    def _fit(self):
+        A = np.asarray(self.samples, float)
+        a_all, c = A[:, 0], A[:, 1]
+        keep = np.ones(len(c), bool)
+        L2 = 0.1 ** 2
+        for _ in range(4):
+            w = keep.astype(float)
+            # the line's value is held at the kept samples' middle (a prior there only pulls by prior / (n + prior);
+            # held at the seam's middle it pulled the start, where the samples are, toward the tag line)
+            self.a_ref = float(np.sum(w * a_all) / max(w.sum(), 1e-9))
+            x = a_all - self.a_ref
+            M = np.array([[w.sum() + self.prior, (w * x).sum()], [(w * x).sum(), (w * x * x).sum() + self.slope_prior * L2]])
+            b = np.array([(w * c).sum(), (w * x * c).sum()])
+            c0, k = np.linalg.solve(M, b)
+            r = c - (c0 + k * x)
+            if keep.sum() < 4:
+                break
+            rk = r[keep]
+            thr = max(self.reject, 3.0 * 1.4826 * float(np.median(np.abs(rk - np.median(rk)))))
+            new = np.abs(r) <= thr
+            if new.sum() < 3 or (new == keep).all():
+                break
+            keep = new
+        self.c0, self.k, self.keep = float(c0), float(k), keep
+        self.rms = float(np.sqrt(np.mean(r[keep] ** 2))) if keep.any() else None
+
+    def target_at(self, tip) -> float:
+        if not self.samples:
+            return self.side
+        a = float((np.asarray(tip, float) - self.seam.a) @ self.d)
+        return float(np.clip(self.c0 + self.k * (a - self.a_ref), -self.limit, self.limit))
+
+    def offset_at(self, tip) -> np.ndarray:
+        """the command for the next row: toward the line at `tip`, rate limited, deadband"""
+        dlt = self.target_at(tip) - self.side
+        if abs(dlt) >= self.deadband:
+            m = self.max_rate / self.rate_hz
+            self.side = float(np.clip(self.side + np.clip(dlt, -m, m), -self.limit, self.limit))
+        return self.offset
+
+    def update(self, spot) -> dict:
+        from rsp_arm.gap import seam_gap
+        g = seam_gap(self.seam, spot) if spot is not None else None
+        if g is None or g.dist > self.gate:
+            self.lost += 1
+            rec = {"seen": False, "side_mm": None, "corr_mm": self.side * 1000, "lost": self.lost,
+                   "far_mm": None if g is None else g.dist * 1000}
+        else:
+            self.lost = 0
+            c = self.applied - g.side
+            self.samples.append((g.along, c))
+            self._fit()
+            rec = {"seen": True, "along_mm": g.along * 1000, "side_mm": g.side * 1000, "out_mm": g.standoff * 1000,
+                   "sample_mm": round(c * 1000, 2), "used": bool(self.keep[-1]), "fit_c0_mm": round(self.c0 * 1000, 2),
+                   "fit_mm_per_10cm": round(self.k * 100, 2), "n": int(self.keep.sum()),
+                   "dropped": int(len(self.keep) - self.keep.sum()),
+                   "fit_rms_mm": None if self.rms is None else round(self.rms * 1000, 2), "corr_mm": self.side * 1000}
+        self.log.append(rec)
+        return rec
+
+    def seek(self, sign: float) -> dict:
+        """the spot on one face but no seam: before any sample, move toward the corner (as DotCorrector)"""
+        self.lost = 0
+        if not self.samples:
+            self.side = float(np.clip(self.side - float(sign) * self.seek_step, -self.limit, self.limit))
+        rec = {"seen": False, "seek": float(sign), "side_mm": None, "corr_mm": self.side * 1000}
+        self.log.append(rec)
+        return rec
 
 
 def laser_arm(urdf, dist, servos, beam_cam=(0.0, 0.0)):
@@ -157,6 +283,59 @@ def detect(depth_m, K, cam, q, expected, radius):
     why = []
     s = detect_fillet(P, SeamParams(), view=Tc[:3, 3], why=why, expected=(np.asarray(expected), radius))
     return s, why
+
+
+def tag_seam(io, cam, servos, view_p, args):
+    """Both tags -> a Seam in base_link (the same frame and camera model YOLO uses: depth_cam_frame, K_rgb)."""
+    from rsp_tag import aruco_seam as A
+    from rsp_arm.seam import Seam
+    layout = A.parse_layout(args.tags)
+    A.configure(dict_name=args.tag_dict, size=args.tag_mm / 1000.0, layout=layout)
+    det = A.make_detector()
+    obs = {i: [] for i in A.IDS}
+    q_used = None
+    tag_p = [int(v) for v in args.tag_view.split(",")] if getattr(args, "tag_view", "") else list(view_p)
+    for k, off in enumerate([int(v) for v in args.tag_scan.split(",") if v.strip()]):
+        p = list(tag_p)
+        p[0] += off
+        q = servos.angles(p)
+        io.send(servos.pulses(q), (3.0 if k == 0 else 1.5) * args.slow / 2, q)
+        io.spin(args.settle)
+        for _ in range(args.tag_frames):
+            rgb, _d = io.frame(time.time())
+            if rgb is None:
+                continue
+            K = io.K_rgb
+            Tc = T_of(cam, io.cam_q(q)[:cam.n])
+            got = A.collect(det, np.ascontiguousarray(rgb[..., ::-1]), (K[0, 0], K[1, 1], K[0, 2], K[1, 2]), Tc[:3, 3], Tc[:3, :3])
+            for i, (P, Rb, err, side) in got.items():
+                obs[i].append((P, Rb))
+            io.spin(0.1)
+        seen = {i: len(v) for i, v in obs.items()}
+        out(step="tags", joint1_offset=off, seen=seen, opencv=det.version)
+        q_used = q
+        if sum(n >= 3 for n in seen.values()) >= 2:
+            break
+    good = {i: v for i, v in obs.items() if len(v) >= 3}
+    if len(good) < 2:
+        return None, f"both tags not seen (pictures with each tag: { {i: len(v) for i, v in obs.items()} })", q_used
+    r, why = A.seam_from_markers(good, up=(0.0, 0.0, 1.0))
+    if r is None:
+        return None, why, q_used
+    ids = sorted(good)[:2]
+    want = abs(A.ALONG[ids[0]] - A.ALONG[ids[1]]) * 1000
+    pair = r["info"].get("pair_mm", 0.0)
+    if abs(pair - want) > args.tag_pair_tol:
+        return None, f"tags {pair:.0f} mm apart, should be {want:.0f} (tag size or a wrong detection)", q_used
+    c, yaw = np.asarray(r["c"], float), float(r["yaw"])
+    ex = np.array([math.cos(yaw), math.sin(yaw), 0.0])          # into the wall (away from the robot)
+    ey = np.array([-math.sin(yaw), math.cos(yaw), 0.0])         # along the seam, robot's left
+    n_h, n_v = np.array([0.0, 0.0, 1.0]), -ex                   # face normals toward the viewer: floor plate, wall
+    bis = (n_h + n_v) / np.linalg.norm(n_h + n_v)
+    L = args.tag_len
+    s = Seam(c - 0.5 * L * ey, c + 0.5 * L * ey, ey, (n_h, n_v), bis, 90.0, 0.0, 999,
+             {"source": "tags", "c": c.tolist(), "yaw_deg": math.degrees(yaw), **r["info"]})
+    return s, None, q_used
 
 
 def plan(args, arm, seam, q_view):
@@ -302,8 +481,18 @@ class SeamSwitch:
             self._post(False)
 
 
+def _stop_signal(signum, frame):
+    raise KeyboardInterrupt
+
+
 def main():
     args = parse()
+    import signal
+    for _sig in (signal.SIGTERM, signal.SIGHUP):          # 12/20: a dropped ssh or a kill = Ctrl+C (laser off, arm holds)
+        try:
+            signal.signal(_sig, _stop_signal)
+        except (ValueError, OSError):
+            pass
     servos = Servos(args.servos)
     bc = [float(v) / 1000 for v in args.beam_cam.split(",")]
     arm = laser_arm(args.urdf, args.dist, args.servos, bc)
@@ -352,7 +541,33 @@ def main():
             io.q_cmd = q_view.copy()
             io.spin(2.5)                                   # a measured read of each arm servo
         seams = []
-        for _ in range(2):
+        if args.tags:
+            s_t, why_t, q_t = tag_seam(io, cam, servos, view_p, args)
+            if s_t is None:
+                out(step="detect", ok=False, how="tags", why=why_t)
+                raise RuntimeError(f"tags: {why_t}")
+            ci = s_t.info["c"]
+            out(step="detect", ok=True, how="tags", seam=seam_to_dict(s_t), centre=ci, yaw_deg=s_t.info["yaw_deg"],
+                pair_mm=s_t.info.get("pair_mm"), spread_mm=s_t.info.get("spread_mm"))
+            args.expected = ",".join(f"{v:.4f}" for v in ci)        # trim (--max_len) round the tags' middle
+            io.send(servos.pulses(q_view), 1.5 * args.slow / 2, q_view)
+            io.spin(args.settle)
+            try:                                                     # for reference only: the depth corner near the tags' seam
+                _, dep = io.frame(time.time())
+                if dep is not None:
+                    sd, why_d = detect(dep, io.K_depth, cam, io.cam_q(q_view)[:cam.n], ci, 0.08)
+                    if sd is not None:
+                        m = 0.5 * (sd.a + sd.b)
+                        dl = s_t.direction / np.linalg.norm(s_t.direction)
+                        off = (m - np.asarray(ci)) - ((m - np.asarray(ci)) @ dl) * dl
+                        out(step="depth_check", off_mm=(off * 1000).round(1),
+                            angle_deg=math.degrees(math.acos(min(1.0, abs(float(dl @ (sd.direction / np.linalg.norm(sd.direction))))))))
+                    else:
+                        out(step="depth_check", found=False, why=why_d)
+            except Exception as e:
+                out(step="depth_check", error=str(e))
+            seams = [s_t]
+        for _ in range(0 if args.tags else 2):
             _, dep = io.frame(time.time())
             if dep is None:
                 raise RuntimeError("no depth picture")
@@ -368,7 +583,7 @@ def main():
             m1 = 0.5 * (s1.a + s1.b)
             off = np.linalg.norm((m1 - s0.a) - ((m1 - s0.a) @ d0) * d0)
             return abs(d0 @ (s1.direction / np.linalg.norm(s1.direction))) > 0.996 and off < 0.01
-        if len(seams) < 2 or not same_line(seams[0], seams[1]):
+        if not args.tags and (len(seams) < 2 or not same_line(seams[0], seams[1])):
             raise RuntimeError("seam not found twice in the same place")
         # 3: plan, on the longer of the two (the whole seam, start to end)
         seam, pl = plan(args, arm, max(seams, key=lambda x: x.length), q_view)
@@ -381,22 +596,29 @@ def main():
         out(step="temps", temps=t)
         if t and max(t.values()) > args.temp_max:
             raise RuntimeError(f"servo too hot: {t}")
+        yolo = None
+        if args.measure == "yolo":
+            from rsp_arm.seam_yolo import SeamYolo
+            t_y = time.time()
+            yolo = SeamYolo(args.model, conf=args.yolo_conf, trt_cache=args.trt or None)
+            out(step="yolo", provider=getattr(yolo, "provider", "?"), load_s=round(time.time() - t_y, 1))
         # 4: to the start, laser on, aim
         k0 = int(np.argmax(pl.phase == PASS))
         for q in pl.Q[:k0]:
             io.send(servos.pulses(q), args.slow / args.rate, q)
             q_now = q
         set_laser(True)
-        corr = DotCorrector(seam, gain=args.gain)
+        if args.track == "lsq":
+            corr = LsqCorrector(seam, rate_hz=args.rate, prior=args.lsq_prior, slope_prior=args.lsq_slope_prior,
+                                reject=args.lsq_reject_mm / 1000, max_rate=args.lsq_rate_mm_s / 1000,
+                                deadband=args.lsq_deadband_mm / 1000)
+        else:
+            corr = DotCorrector(seam, gain=args.gain)
         hows_l = []
         spot_seen = []
         looks = {"rgb": [], "depth": [], "info": []}
         looks_ref.append(looks)
 
-        yolo = None
-        if args.measure == "yolo":
-            from rsp_arm.seam_yolo import SeamYolo
-            yolo = SeamYolo(args.model, conf=args.yolo_conf)
 
         def see(rgb, dep, q):
             """spot and seam in the same picture (dot_follow.look); the colour K for both (depth is registered)."""
@@ -455,7 +677,12 @@ def main():
                 info = {**info, "sides_mm": [round(x[0] * 1000, 1) for x in ok_l]}
             else:
                 sp, info = got[-1]
+            if hasattr(corr, "applied"):
+                corr.applied = corr.side
             rec = corr.seek(info["seek"]) if info["how"] == "seek" else corr.update(sp)
+            if hasattr(corr, "target_at") and rec.get("seen"):
+                corr.side = corr.target_at(tip0)
+                rec["corr_mm"] = corr.side * 1000
             out(step="aim", iter=it, spot=sp, sag_deg=np.degrees(io.sag), **info, **rec)
             if rec["seen"] and abs(rec["side_mm"]) < args.aim_tol * 1000:
                 break
@@ -472,7 +699,7 @@ def main():
         # the rows at --rate; each result is applied as soon as it is there (a look takes ~0.3 s on the Jetson).
         # --sync_looks: measure every --look_every rows with the arm waiting (the fake-robot tests).
         import threading
-        lock, results, shared = threading.Lock(), [], {"q": q_now.copy(), "stop": False}
+        lock, results, shared = threading.Lock(), [], {"q": q_now.copy(), "c": corr.side, "stop": False}
 
         def worker():
             last = 0.0
@@ -483,13 +710,13 @@ def main():
                     continue
                 last = d[0]
                 with lock:
-                    qq = shared["q"].copy()
+                    qq, cc = shared["q"].copy(), shared["c"]
                 try:
                     r = see(c[1] if c else None, d[1], qq)
                 except Exception as e:                        # noqa: BLE001
                     r = (None, {"how": "error", "why": str(e)})
                 with lock:
-                    results.append(r)
+                    results.append((r, cc))
 
         th = None
         if not args.sync_looks:
@@ -500,21 +727,24 @@ def main():
             for q, ph, tip in zip(pl.Q[k0:], pl.phase[k0:], pl.tip[k0:]):
                 if ph != PASS:
                     break
-                q_new, ok = arm.ik(tip + corr.offset, pl.pitch, q_now)
+                off = corr.offset_at(tip) if hasattr(corr, "offset_at") else corr.offset
+                q_new, ok = arm.ik(tip + off, pl.pitch, q_now)
                 q_now = q_new if ok else q_now
                 with lock:
-                    shared["q"] = q_now.copy()
+                    shared["q"], shared["c"] = q_now.copy(), corr.side
                 io.send(servos.pulses(q_now), 1.0 / args.rate, q_now)
                 k += 1
                 if args.sync_looks:
-                    new = [see(io.rgb[1], io.depth[1], q_now)] if k % args.look_every == 0 else []
+                    new = [(see(io.rgb[1], io.depth[1], q_now), corr.side)] if k % args.look_every == 0 else []
                 else:
                     with lock:
                         new, results[:] = results[:], []
                 stop = False
-                for sp, info in new:
+                for (sp, info), cc in new:
                     if info.get("how") == "error":
                         raise RuntimeError(info["why"])
+                    if hasattr(corr, "applied"):
+                        corr.applied = cc
                     rec = corr.seek(info["seek"]) if info["how"] == "seek" else corr.update(sp)
                     out(step="pass", row=k, spot=sp, sag_deg=np.degrees(io.sag), **info, **rec)
                     if args.max_lost and corr.lost >= args.max_lost:
@@ -532,6 +762,10 @@ def main():
         if ok:
             io.send(servos.pulses(q_out), 1.5 * args.slow / 2, q_out)
         io.send(servos.pulses(q_view), 3.0 * args.slow / 2, q_view)
+        if isinstance(corr, LsqCorrector):
+            out(step="lsq", n=int(corr.keep.sum()), dropped=int(len(corr.keep) - corr.keep.sum()),
+                c0_mm=round(corr.c0 * 1000, 2), mm_per_10cm=round(corr.k * 100, 2),
+                rms_mm=None if corr.rms is None else round(corr.rms * 1000, 2))
         seen = [r for r in corr.log if r["seen"]]
         hows = {h: hows_l.count(h) for h in set(hows_l)}
         side = np.array([r["side_mm"] for r in seen]) if seen else np.array([np.nan])

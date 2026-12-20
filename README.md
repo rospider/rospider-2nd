@@ -78,7 +78,7 @@ rospider/
 │   ├── fetch_deps.py      deps.repos대로 외부 저장소 받기
 │   ├── *.py               시뮬 결과 분석·그림 (계단, 내비, SLAM, 오도메트리, 견고성)
 │   ├── *.sh               시뮬 실행 묶음 (계단, 내비, 용접 과제, 견고성 평가, 스택 점검)
-│   └── jetson/            젯슨 서보 읽기·시험·배포 도구, 용접선 추종(weld_follow), YOLO 화면(seam_view) (실물을 움직이는 도구 포함, 승인 후 사용)
+│   └── jetson/            젯슨 서보 읽기·시험·배포 도구, 용접선 추종(weld_follow), AprilTag 정렬+긋기(weld_tag_walk), YOLO 화면(seam_view) (실물을 움직이는 도구 포함, 승인 후 사용)
 │
 │  아래는 git 제외
 ├── third_party/           ./rospider deps로 받은 외부 저장소 (고치지 않음)
