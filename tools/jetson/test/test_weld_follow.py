@@ -191,6 +191,29 @@ def test_lsq_with_sag_feed_forward_follows_a_step_the_line_cannot():
     assert errs[0.0].max() > 0.004
 
 
+def test_lsq_local_bias_moves_smoothly_with_gain():
+    """12/21 run 19: the bias went -3.6 -> 0 -> -3 mm a look round its 2 mm switch. With local_gain 0.3 and no
+    switch, looks whose distance from the line wanders round 2 mm move the bias by at most 0.3 of that a look; the
+    old setting jumps by the whole median."""
+    seam = jig()
+    d, s_ax = seam_axes(seam)[:2]
+    rng = np.random.default_rng(0)
+    a = np.arange(0.0, 0.40, 0.004)
+    block = (np.arange(len(a)) // 3) % 2                            # 3 looks at +2.6 mm, 3 at +1.4 mm, ...
+    need = 0.003 + np.where(a > 0.30, np.where(block == 0, 0.0026, 0.0014), 0.0) + 0.0002 * rng.standard_normal(len(a))
+    jumps = {}
+    for gain, lmin in ((1.0, 0.002), (0.3, 0.0)):
+        c = wf.LsqCorrector(seam, limit=0.1, gate=0.15, local_n=4, local_min=lmin, local_gain=gain)
+        b = []
+        for k in range(len(a)):
+            c.applied = 0.0
+            c.update(seam.a + d * a[k] + s_ax * (0.0 - need[k]))
+            b.append(c.bias)
+        jumps[gain] = np.abs(np.diff(b)).max()
+    assert jumps[0.3] < 0.4 * jumps[1.0]
+    assert jumps[0.3] < 0.0012
+
+
 def test_unmeasured_sag_is_seen_in_the_same_picture():
     """The driver's reads do not show the sag (12/17: each arm servo is read about once a second, mid-move reads
     are thrown away). Through FK the spot would look on the seam; in the same picture it does not."""

@@ -149,13 +149,18 @@ def parse():
                     help="a picture shows the command sent this long before it (12/20 run 14: a 10 mm step of the "
                          "command showed 3 rows later; taken as there at once, the needed correction came out 10 mm "
                          "too big and the line overshot 6 mm. Replay of runs 11-14: 3-4 rows best)")
-    ap.add_argument("--lsq_local_min_mm", type=float, default=2.0)
+    ap.add_argument("--lsq_local_min_mm", type=float, default=0.0,
+                    help="the local bias is 0 while the median is under this (12/21: 2 -> 0, it switched on and off)")
+    ap.add_argument("--lsq_local_gain", type=float, default=0.3,
+                    help="share of the way the local bias moves to the last looks' median each look (1 = at once; "
+                         "12/21 replay of runs 15, 16, 19: 0.3 with --sag_ff_rate_mm_s 8 best)")
     ap.add_argument("--sag2_moving_deg", type=float, default=-3.8,
                     help="joint2's sag while the arm moves left->right in the left half (runs 9-15: -3.6..-4.1; at "
                          "rest -1). Used for the sag feed-forward at the aim and the first --sag2_moving_rows rows, "
                          "while the reads still show the resting sag (run 15: the start 2 cm 9-13 mm short); 0 = off")
     ap.add_argument("--sag2_moving_rows", type=int, default=15)
-    ap.add_argument("--sag_ff_rate_mm_s", type=float, default=20.0, help="most that sag part changes per second")
+    ap.add_argument("--sag_ff_rate_mm_s", type=float, default=8.0,
+                    help="most that sag part changes per second (12/21: 20 -> 8, joint2's read flips where it turns round)")
     ap.add_argument("--lsq_deadband_mm", type=float, default=0.4, help="changes smaller than this are not sent (no servo dither)")
     ap.add_argument("--trt", default="", help="TensorRT engine folder (Jetson host's onnxruntime): YOLO in ~24 ms instead of ~0.6 s; empty = CPU/CUDA")
     ap.add_argument("--tags", default="", help="empty: the seam from depth (as before). 12/20 (choi): the seam from two AprilTags on the jig wall, e.g. 2:100:62.5,3:-100:62.5 (tag centre 62.5 mm above the seam, user ruler): 'ID:along_mm:rise_mm,...' (along: robot's left +), e.g. 2:100:70,3:-100:70")
@@ -221,7 +226,7 @@ class LsqCorrector:
 
     def __init__(self, seam, rate_hz=10.0, prior=0.5, slope_prior=2.0, reject=0.006, max_rate=0.015,
                  deadband=0.0004, limit=0.060, gate=0.080, seek_step=0.008, sag_ff=0.0, ff_rate=0.020,
-                 local_n=0, local_min=0.002):
+                 local_n=0, local_min=0.002, local_gain=1.0):
         from rsp_arm.gap import seam_axes
         self.seam = seam
         self.d, self.s_ax, _ = seam_axes(seam)
@@ -241,6 +246,12 @@ class LsqCorrector:
         # changed); the line, which drops such samples as outliers, took ~5 cm to follow. local_n > 0: the median
         # of the last local_n samples' distance from the line (outliers too) is added when it is over local_min.
         self.local_n, self.local_min, self.bias = local_n, local_min, 0.0
+        # 12/21 run 19, the end (along 300~360): the bias switched on and off round local_min (-3.6 -> 0 -> -3 mm a
+        # row) and joint2's sag read flipped -0.6 <-> +0.4 deg where joint2 turns round (sag part +-2 mm a row);
+        # the command swung 6 mm in 0.3 s. local_gain < 1: the bias moves that share of the way to the median each
+        # look (with local_min 0: no on/off). Replay of runs 15, 16, 19 (current code), with ff_rate 8 mm/s:
+        # 5 mm hits 375 -> 385 of 400, along 300-360 max 7.2 -> 5.5 mm, row jumps p95 2.3 -> 1.4 mm.
+        self.local_gain = local_gain
 
     @property
     def total(self) -> float:
@@ -286,10 +297,12 @@ class LsqCorrector:
             keep = new
         self.c0, self.k, self.keep = float(c0), float(k), keep
         self.rms = float(np.sqrt(np.mean(r[keep] ** 2))) if keep.any() else None
-        self.bias = 0.0
         if self.local_n and len(r) >= self.local_n:
             b = float(np.median(r[-self.local_n:]))
-            self.bias = b if abs(b) >= self.local_min else 0.0
+            b = b if abs(b) >= self.local_min else 0.0
+            self.bias += self.local_gain * (b - self.bias)
+        else:
+            self.bias = 0.0
 
     def target_at(self, tip) -> float:
         if not self.samples:
@@ -319,18 +332,24 @@ class LsqCorrector:
             self.lost += 1
             rec = {"seen": False, "side_mm": None, "corr_mm": self.total * 1000, "lost": self.lost,
                    "far_mm": None if g is None else g.dist * 1000}
-        else:
-            self.lost = 0
-            need = self.applied - g.side                   # the whole correction the tool needed there
-            c = need + self.sag_ff * self.shift            # less the part joint2's sag explains: the line's sample
-            self.samples.append((g.along, c))
-            self._fit()
-            rec = {"seen": True, "along_mm": g.along * 1000, "side_mm": g.side * 1000, "out_mm": g.standoff * 1000,
-                   "need_mm": round(need * 1000, 2), "ff_mm": round(self.ff * 1000, 2),
-                   "sample_mm": round(c * 1000, 2), "used": bool(self.keep[-1]), "fit_c0_mm": round(self.c0 * 1000, 2),
-                   "fit_mm_per_10cm": round(self.k * 100, 2), "n": int(self.keep.sum()), "bias_mm": round(self.bias * 1000, 2),
-                   "dropped": int(len(self.keep) - self.keep.sum()),
-                   "fit_rms_mm": None if self.rms is None else round(self.rms * 1000, 2), "corr_mm": self.total * 1000}
+            self.log.append(rec)
+            return rec
+        return self.sample(g.along, g.side, g.standoff)
+
+    def sample(self, along, side, standoff=0.0) -> dict:
+        """one look: the beam `side` [m] off the seam at `along` [m], the picture taken with self.applied sent"""
+        need = self.applied - side                         # the whole correction the tool needed there
+        c = need + self.sag_ff * self.shift                # less the part joint2's sag explains: the line's sample
+        base = {"along_mm": along * 1000, "side_mm": side * 1000, "out_mm": standoff * 1000,
+                "need_mm": round(need * 1000, 2), "ff_mm": round(self.ff * 1000, 2), "sample_mm": round(c * 1000, 2)}
+        self.lost = 0
+        self.samples.append((along, c))
+        self._fit()
+        rec = {"seen": True, **base,
+               "used": bool(self.keep[-1]), "fit_c0_mm": round(self.c0 * 1000, 2),
+               "fit_mm_per_10cm": round(self.k * 100, 2), "n": int(self.keep.sum()), "bias_mm": round(self.bias * 1000, 2),
+               "dropped": int(len(self.keep) - self.keep.sum()),
+               "fit_rms_mm": None if self.rms is None else round(self.rms * 1000, 2), "corr_mm": self.total * 1000}
         self.log.append(rec)
         return rec
 
@@ -915,7 +934,7 @@ def main():
                                 deadband=args.lsq_deadband_mm / 1000, limit=args.corr_limit_mm / 1000,
                                 gate=args.corr_gate_mm / 1000, sag_ff=args.sag_ff,
                                 ff_rate=args.sag_ff_rate_mm_s / 1000, local_n=args.lsq_local_n,
-                                local_min=args.lsq_local_min_mm / 1000)
+                                local_min=args.lsq_local_min_mm / 1000, local_gain=args.lsq_local_gain)
         else:
             corr = DotCorrector(seam, gain=args.gain)
         hows_l = []
