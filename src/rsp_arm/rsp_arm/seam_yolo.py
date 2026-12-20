@@ -77,6 +77,52 @@ def _plane(P):
     return c, n, rms
 
 
+def _depth_line(P: np.ndarray, n_kp: int, why: list):
+    """The keypoints' 3D points (from their own depth) on one line, or None (reason in why)."""
+    if len(P) < max(4, n_kp // 2):
+        why.append(f"depth at only {len(P)} of {n_kp} keypoints")
+        return None
+    c = P.mean(0)
+    d = np.linalg.svd(P - c, full_matrices=False)[2][0]
+    off = np.linalg.norm((P - c) - np.outer((P - c) @ d, d), axis=1)
+    for _ in range(2):                              # one bad depth (an end on the background) must not tilt the line
+        keep = off < max(0.002, 3.0 * np.median(off))
+        if keep.sum() < 4 or keep.all():
+            break
+        P = P[keep]
+        c = P.mean(0)
+        d = np.linalg.svd(P - c, full_matrices=False)[2][0]
+        off = np.linalg.norm((P - c) - np.outer((P - c) @ d, d), axis=1)
+    if np.median(off) > 0.004:
+        why.append(f"keypoints not on one 3D line (median {1000 * np.median(off):.1f} mm)")
+        return None
+    return P
+
+
+def _faces_line(kp, na, ca, nb, cb, K, why: list, max_px: float = 4.0):
+    """The ends of the faces' corner line under the first and last keypoint (camera frame), or None if the
+    keypoints are more than max_px (median) off that line in the picture."""
+    fx, fy, cx, cy = K
+    d = np.cross(na, nb)
+    d /= np.linalg.norm(d)
+    c = np.linalg.solve(np.stack([na, nb, d]), np.array([na @ ca, nb @ cb, d @ (0.5 * (ca + cb))]))
+    on, px = [], []
+    for u, v in kp:
+        r = np.array([(u - cx) / fx, (v - cy) / fy, 1.0])
+        r /= np.linalg.norm(r)
+        b_ = r @ d
+        den = max(1.0 - b_ ** 2, 1e-9)
+        q = c + ((b_ * (r @ c) - d @ c) / den) * d          # the line's point closest to the ray
+        on.append(q)
+        px.append(math.hypot(fx * (q[0] / q[2] - r[0] / r[2]), fy * (q[1] / q[2] - r[1] / r[2])))
+    if np.median(px) > max_px:
+        why.append(f"keypoints {np.median(px):.1f} px off the faces' corner")
+        return None
+    on = np.array(on)
+    al = (on - c) @ d
+    return [on[int(np.argmin(al))], on[int(np.argmax(al))]]
+
+
 def seam_from_keypoints(kp: np.ndarray, D: np.ndarray, K, T_base_cam: np.ndarray, band=(6, 40),
                         stride: int = 2, why: list | None = None, kconf: np.ndarray | None = None,
                         min_kconf: float = 0.5) -> Seam | None:
@@ -100,24 +146,11 @@ def seam_from_keypoints(kp: np.ndarray, D: np.ndarray, K, T_base_cam: np.ndarray
         z = _depth_at(D, u, v)
         if math.isfinite(z):
             pts.append(back(u, v, z))
-    if len(pts) < max(4, len(kp) // 2):
-        why.append(f"depth at only {len(pts)} of {len(kp)} keypoints")
+    if len(kp) < 4:
+        why.append(f"only {len(kp)} keypoints")
         return None
-    P = np.array(pts)
-    c = P.mean(0)
-    d = np.linalg.svd(P - c, full_matrices=False)[2][0]
-    off = np.linalg.norm((P - c) - np.outer((P - c) @ d, d), axis=1)
-    for _ in range(2):                              # one bad depth (an end on the background) must not tilt the line
-        keep = off < max(0.002, 3.0 * np.median(off))
-        if keep.sum() < 4 or keep.all():
-            break
-        P = P[keep]
-        c = P.mean(0)
-        d = np.linalg.svd(P - c, full_matrices=False)[2][0]
-        off = np.linalg.norm((P - c) - np.outer((P - c) @ d, d), axis=1)
-    if np.median(off) > 0.004:
-        why.append(f"keypoints not on one 3D line (median {1000 * np.median(off):.1f} mm)")
-        return None
+    P = _depth_line(np.array(pts), len(kp), why)    # the keypoints' own depth: the fallback below
+
 
     # the two faces: bands of pixels on either side of the line in the picture
     p0, n2 = fit_line(kp)
@@ -156,12 +189,21 @@ def seam_from_keypoints(kp: np.ndarray, D: np.ndarray, K, T_base_cam: np.ndarray
     if ang < 40.0 or ang > 140.0:
         why.append(f"the faces beside the line meet at {180 - ang:.0f} deg")
         return None
+    # The line: where the two faces meet, if the keypoints lie on it in the picture (12/17 real pictures: the
+    # depth right on the corner is often missing or jumps to one face, and the laser's IR leaves a hole there);
+    # else the keypoints' own depth (the jig's wall and floor are two panels each, a little off one plane, and
+    # where a face's band spans both the planes' corner can be 5-12 px off the picture's corner).
+    ends, src = _faces_line(kp, na, ca, nb, cb, (fx, fy, cx, cy), why), "yolo+faces"
+    if ends is None:
+        if P is None:
+            return None
+        c = P.mean(0)
+        d = np.linalg.svd(P - c, full_matrices=False)[2][0]
+        ends, src = [c + ((P[0] - c) @ d) * d, c + ((P[-1] - c) @ d) * d], "yolo+depth"
     R, tc = T_base_cam[:3, :3], T_base_cam[:3, 3]
-    ends = [c + ((P[0] - c) @ d) * d, c + ((P[-1] - c) @ d) * d]
     a, b = (R @ e + tc for e in ends)
     na_b, nb_b = R @ na, R @ nb
     bis = na_b + nb_b
     bis /= np.linalg.norm(bis)
     direction = (b - a) / np.linalg.norm(b - a)
-    return Seam(a, b, direction, (na_b, nb_b), bis, 180.0 - ang, max(ra, rb), len(P),
-                info={"source": "yolo+depth", "line_mm": float(1000 * np.median(off))})
+    return Seam(a, b, direction, (na_b, nb_b), bis, 180.0 - ang, max(ra, rb), len(kp), info={"source": src})

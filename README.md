@@ -4,6 +4,8 @@ ROSpider 팀이 같은 환경에서 시뮬레이션과 강화학습을 할 수 �
 구조와 설계 이유는 [아키텍처 문서](docs/ARCHITECTURE.md)를 보세요.
 
 > **현재 상태:** ROS 환경, Isaac 환경, 두 환경의 토픽 연결, `./rospider` 명령을 PC 한 대에서 headless로 확인했습니다. GUI 화면과 다른 PC 설치는 아직 시험하지 않았습니다.
+>
+> **실물 (12/20 기준):** 5.5 cm 세 단 계단 오르기(12/13), 팔 끝 레이저로 지그 용접선 30 cm를 처음부터 끝까지 추종(12/17 깊이, 12/20 컬러 YOLO, 옆 오차 중앙값 4.7 mm). 기록은 [final-plan.md](docs/design/final-plan.md) 8.28~8.31, 젯슨 실행 절차는 [JETSON_SETUP.md](docs/jetson/JETSON_SETUP.md) 9절.
 
 ## 빠른 시작
 
@@ -76,7 +78,7 @@ rospider/
 │   ├── fetch_deps.py      deps.repos대로 외부 저장소 받기
 │   ├── *.py               시뮬 결과 분석·그림 (계단, 내비, SLAM, 오도메트리, 견고성)
 │   ├── *.sh               시뮬 실행 묶음 (계단, 내비, 용접 과제, 견고성 평가, 스택 점검)
-│   └── jetson/            젯슨 서보 읽기·시험·배포 도구 (실물을 움직이는 도구 포함, 승인 후 사용)
+│   └── jetson/            젯슨 서보 읽기·시험·배포 도구, 용접선 추종(weld_follow), YOLO 화면(seam_view) (실물을 움직이는 도구 포함, 승인 후 사용)
 │
 │  아래는 git 제외
 ├── third_party/           ./rospider deps로 받은 외부 저장소 (고치지 않음)

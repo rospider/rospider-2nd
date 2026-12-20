@@ -262,6 +262,24 @@ ssh ubuntu@192.168.55.1 'timeout 60 python3 -' < tools/jetson/read_servos.py
 - 응답 없는 서보를 읽어도 드라이버는 멈추지 않았습니다.
 - 측정 도중 배터리 문제로 사용자가 전원을 껐습니다. 남은 측정 목록은 위 문서 12절에 있습니다.
 
+### 9. 팔 용접선 추종과 YOLO 화면 — 실물 완주 (2026-12-17, 12/20)
+
+젯슨에는 아무것도 설치하지 않습니다. 매번 PC에서 `rsp` 컨테이너의 `/tmp`로 복사해 실행합니다(재부팅하면 사라짐). 결과는 [final-plan.md](../design/final-plan.md) 8.30, 8.31에 있습니다.
+
+```bash
+J=ubuntu@<젯슨>
+docker/jetson/run.sh sensors $J                              # 카메라(구동 스택에 없음. 없으면 rgb camera_info가 안 나옴)
+POLICY=policy_r1i docker/jetson/run.sh drive $J              # 서보 구동 스택 (사용자 승인 후)
+ssh $J "curl -s -X POST localhost:8080/mode -d '{\"do\":\"torque_off\"}'"   # 다리까지 모두 힘 뺌; 팔은 첫 명령에서 다시 힘을 받음
+J=$J tools/jetson/weld_follow.sh --record --measure yolo     # 찾기 → 계획 → 조준 → 끝까지, 녹화(~/rsp_ws/rec/weld_<시각>)
+J=$J tools/jetson/seam_view.sh                               # http://<젯슨>:8090 에 YOLO 선. 움직이지 않음. 끌 때: ... stop
+```
+
+- `weld_follow.sh`는 `src/rsp_arm`, 레이저 도구 URDF, `servos_arm.yaml`, `weld_follow.py`, YOLO 모델(기본 `jigseam2`, `SEAM_MODEL`로 바꿈)을 함께 복사합니다. 기록은 PC `data/outputs/weld_real/run_<시각>.jsonl`, 측정 사진은 `_looks.npz`.
+- 녹화는 초당 약 18 MB입니다(12/17: 12분에 13 GB). 젯슨 디스크(116 GB, 12/20 기준 75 % 사용)를 보고 PC로 옮깁니다.
+- 젯슨이 배터리로 자주 꺼집니다(12/17 두 번). `/tmp`가 비므로 스크립트는 매번 다시 복사합니다.
+- `pkill -f <이름>`을 `ssh`나 `bash -c` 안에서 쓰면 자기 셸의 명령줄에도 맞아 자신을 끕니다. `pkill -f [s]eam_view.py`처럼 씁니다.
+
 ## 결정 사항
 
 | 결정 | 이유 |

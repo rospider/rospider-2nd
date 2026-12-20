@@ -1,6 +1,6 @@
 # rsp_arm
 
-ROSpider 팔의 기구학과 팔 끝 선 추종입니다(용접선 추종 모사, [final-plan.md](../../docs/design/final-plan.md) 8절). **12/03부터 ROS 노드 둘(`arm`: 자세·궤적, `seam`: 용접선·간격·계획)과 `launch/arm.launch.py`가 있습니다([board-plan.md](../../docs/design/board-plan.md) 2, 5절). 실물 팔은 움직인 적이 없습니다.** 12/01에 필릿 용접선 추종을 Isaac에서 돌렸습니다([final-plan.md 8.2](../../docs/design/final-plan.md)).
+ROSpider 팔의 기구학과 팔 끝 선 추종입니다(용접선 추종 모사, [final-plan.md](../../docs/design/final-plan.md) 8절). **12/03부터 ROS 노드 둘(`arm`: 자세·궤적, `seam`: 용접선·간격·계획)과 `launch/arm.launch.py`가 있습니다([board-plan.md](../../docs/design/board-plan.md) 2, 5절). 12/17과 12/20에 실물 팔로 지그 용접선 30 cm를 처음부터 끝까지 추종했습니다([final-plan.md](../../docs/design/final-plan.md) 8.30, 8.31, 실행은 [`tools/jetson/weld_follow.sh`](../../tools/jetson/weld_follow.sh)).** 12/01에 필릿 용접선 추종을 Isaac에서 돌렸습니다([final-plan.md 8.2](../../docs/design/final-plan.md)).
 
 | 파일 | 내용 |
 | --- | --- |
@@ -12,11 +12,15 @@ ROSpider 팔의 기구학과 팔 끝 선 추종입니다(용접선 추종 모사
 | `rsp_arm/motion.py` | 관절 이동(속도 제한), 궤적 재표본, 격자 반올림·앞서 보내기 (board-plan 10) |
 | `rsp_arm/arm_node.py`, `seam_node.py` | ROS 노드 (board-plan 2) |
 | `rsp_arm/seam_image.py` | 컬러 영상의 용접선(키포인트 → 직선)으로 끝점의 옆 방향 보정량 계산 |
+| `rsp_arm/seam_yolo.py` | YOLO pose(ONNX) 실행, 키포인트 → 3D 용접선. 선 양옆 깊이로 두 면을 맞춰 두 면이 만나는 선을 씀(키포인트 자리 깊이는 모서리라 비거나 튐); 키포인트가 그 선에서 4 px 넘게 벗어나면 키포인트 깊이로 (12/20) |
+| `rsp_arm/dot_follow.py` | 실물 추종의 측정과 보정 (12/17~20): 레이저 점 후보(`find_spots`)와 반사 거르기(`pick_spot`), 점 삼각측량(`look`), 보정한 빔과 깊이 용접선(`beam_gap`) 또는 YOLO 용접선(`yolo_gap`)의 가장 가까운 점, 보정기(`DotCorrector`) |
 | `test/test_seam.py`, `test/test_weld.py`, `test/synth_fillet.py` | 합성 깊이 영상(광선 추적)으로 검출 12개, 계획·채점·영상 보정 6개 |
 | [`tools/run_weld_task.sh`](../../tools/run_weld_task.sh) | 걷기 → 계단 → 용접선 추종 → 복귀를 시뮬 세 번으로 이어 돌림 (final-plan 8.6) |
 | [`rl/scripts/weld_seam_data.py`](../../rl/scripts/weld_seam_data.py), [`weld_seam_train.py`](../../rl/scripts/weld_seam_train.py) | 용접선 키포인트(YOLO pose) 학습 자료 생성, 학습과 검증 (final-plan 8.3) |
+| [`rl/scripts/weld_seam_real_labels.py`](../../rl/scripts/weld_seam_real_labels.py) | 실물 녹화(bag)에서 깊이로 YOLO pose 라벨 자동 생성. 레이저에 가린 곳도 모서리 끝까지 이음, 확인용 겹친 그림 (final-plan 8.31) |
 | [`rl/scripts/sim_weld.py`](../../rl/scripts/sim_weld.py) | Isaac에서 검출 → 계획 → 추종 → 채점 (결과는 final-plan 8.2) |
-| `test/test_arm.py` | 8개. 전체 41개: `PYTHONPATH=src/rsp_arm python3 -m pytest src/rsp_arm/test` |
+| `test/test_arm.py` | 8개. 전체 55개: `PYTHONPATH=src/rsp_arm python3 -m pytest src/rsp_arm/test` |
+| [`tools/jetson/test/test_weld_follow.py`](../../tools/jetson/test/test_weld_follow.py) | 가짜 로봇(합성 지그 깊이, 실제 빔 오프셋)으로 `weld_follow.py` 조준·통과 3개 |
 | [`tools/arm_follow_sim.py`](../../tools/arm_follow_sim.py) | 시뮬 실행과 결과표 |
 
 ## 용접선 추종의 선택지 (`rl/scripts/sim_weld.py`)

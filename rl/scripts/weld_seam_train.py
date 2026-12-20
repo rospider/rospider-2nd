@@ -36,6 +36,7 @@ ap.add_argument("--batch", type=int, default=32)
 ap.add_argument("--eval_only", action="store_true")
 ap.add_argument("--init", default="", help="weights to start from (default: the pretrained yolo11n-pose)")
 ap.add_argument("--export", action="store_true", help="also write weights/best.onnx")
+ap.add_argument("--degrees", type=float, default=5.0, help="rotation augmentation [deg] (12/20: 30, for views from the side)")
 a = ap.parse_args()
 out = REPO / "data/outputs/weld/yolo"
 best = out / a.name / "weights/best.pt"
@@ -51,7 +52,7 @@ else:                                                 # one yaml listing every s
 if not a.eval_only:
     model = YOLO(a.init if a.init else str(out / "yolo11n-pose.pt"))   # yolo11n-pose.pt: downloaded there on the first run
     model.train(data=str(data_yaml), epochs=a.epochs, imgsz=640, batch=a.batch, project=str(out),
-                name=a.name, exist_ok=True, workers=4, degrees=5.0, mosaic=0.5, close_mosaic=10, plots=False, verbose=False)
+                name=a.name, exist_ok=True, workers=4, degrees=a.degrees, mosaic=0.5, close_mosaic=10, plots=False, verbose=False)
 
 model = YOLO(str(best))
 for data_dir in sets:
