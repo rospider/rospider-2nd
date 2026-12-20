@@ -1,0 +1,657 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0c1219">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>ROSpider 모바일 조종</title>
+<style>
+@font-face {
+  font-family: Pretendard;
+  src: url("/assets/fonts/PretendardVariable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+:root {
+  color-scheme: dark;
+  --mint: #76f6d5;
+  --red: #ff7979;
+  --edge: rgb(255 255 255 / 25%);
+  --glass: rgb(10 17 25 / 78%);
+  --left: max(20px, env(safe-area-inset-left));
+  --right: max(20px, env(safe-area-inset-right));
+  --top: max(14px, env(safe-area-inset-top));
+  --bottom: max(16px, env(safe-area-inset-bottom));
+  --dial: clamp(134px, 42vh, 180px);
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; overflow: hidden; overscroll-behavior: none;
+  background: #0c1219; color: #fff;
+  font: 600 15px/1.35 Pretendard, -apple-system, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+button {
+  min-height: 44px; min-width: 44px; padding: 0 14px;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  color: inherit; font: inherit; font-weight: 700; white-space: nowrap;
+  background: #29323b; border: 1px solid var(--edge); border-radius: 16px;
+  cursor: pointer;
+}
+button:active:enabled { filter: brightness(1.25); }
+button:focus-visible { outline: 3px solid var(--mint); outline-offset: 2px; }
+svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.glass {
+  background: var(--glass); border: 1px solid var(--edge);
+  box-shadow: 0 3px 12px #0003;
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+}
+#camera, #feed, #camera::after, #hud, #rotate { position: fixed; inset: 0; }
+#camera { display: grid; place-items: center; pointer-events: none; }
+#feed { width: 100%; height: 100%; object-fit: cover; }
+#camera::after {
+  content: ""; background: linear-gradient(#050c1666, transparent 32%, transparent 60%, #050c1673);
+}
+#cameraMessage { color: #c4cbd2; }
+#sight { width: 32px; height: 32px; stroke-width: 1.6; filter: drop-shadow(0 1px 2px #000); }
+#feed[hidden] ~ #sight { display: none; }
+header {
+  position: absolute; left: var(--left); right: var(--right); top: var(--top);
+  display: flex; gap: 10px; align-items: center; z-index: 1;
+}
+header > * { height: 46px; border-radius: 15px; }
+#mode svg:first-child, #signal, #cell { color: var(--mint); }
+#mode svg:last-child { width: 16px; }
+#status, #status span { display: flex; align-items: center; white-space: nowrap; }
+#status { gap: 13px; padding: 0 15px; font-size: 14px; }
+#status span { gap: 7px; }
+#latency { min-width: 42px; }
+#status b { font-weight: 640; }
+#status i { height: 16px; width: 1px; background: var(--edge); }
+#cell { width: 25px; }
+#status .bad, #status .bad svg { color: var(--red); }
+#speed { margin-left: auto; gap: 10px; }
+#bars { display: flex; gap: 3px; transform: skew(-16deg); }
+#bars i { width: 5px; height: 16px; border-radius: 1px; background: #ffffff4a; }
+#bars .lit { background: var(--mint); }
+#fs { padding: 0; width: 46px; }
+#estop {
+  position: fixed; z-index: 4; left: calc(var(--left) + 14px); bottom: calc(var(--bottom) + 20px);
+  touch-action: none;
+  width: 164px; height: 76px; border-radius: 26px; gap: 11px;
+  font-size: 21px; font-weight: 800; letter-spacing: -.03em;
+  background: linear-gradient(#fd4743, #d81929); border: 2px solid #ffaaa2;
+  box-shadow: inset 0 -4px 0 #a00b2166, 0 0 0 5px #20051073, 0 6px 24px #19030655;
+}
+#estop svg { width: 32px; height: 32px; }
+#estop.release { background: #3b121a; color: #ff9f9d; border-color: #ff666a; }
+#estop.release svg { display: none; }
+
+/* The whole lower right zone accepts a touch. Only the dial follows it. */
+#stick {
+  position: absolute; bottom: 0; right: 0; width: 48%;
+  top: calc(var(--top) + 58px); touch-action: none;
+  --center: calc(100% - var(--right) - clamp(92px, 13vw, 150px));
+}
+#stick > * { pointer-events: none; position: absolute; left: var(--center); }
+#base {
+  bottom: calc(var(--bottom) + 34px); width: var(--dial); aspect-ratio: 1;
+  transform: translateX(-50%); display: grid; place-items: center;
+  border-radius: 50%; border: 2px solid #ffffff99;
+  background: radial-gradient(circle, #121a2599 44%, #10182380 45%, #0a111bb3);
+  box-shadow: inset 0 0 0 5px #0002, 0 4px 22px #0004;
+}
+#base::before {
+  content: ""; position: absolute; inset: 18%; border-radius: inherit;
+  border: 1px solid var(--edge); background: #0002;
+}
+#base::after {
+  content: ""; position: absolute; inset: 5%; border-radius: inherit;
+  background: repeating-conic-gradient(from 10.75deg, #ffffff73 0 1deg, transparent 1deg 22.5deg);
+  mask: radial-gradient(closest-side, transparent 92%, #000 94%);
+}
+#arrows { position: absolute; width: 100%; height: 100%; stroke-width: 3; color: #ffffffcb; }
+#knob {
+  z-index: 1; width: 45%; aspect-ratio: 1; display: grid; place-items: center;
+  border: 2px solid #ffffffbd; border-radius: 50%;
+  background: linear-gradient(155deg,#66717eeb,#242e39ef);
+  box-shadow: 0 5px 12px #0006, inset 0 2px 4px #fff3;
+}
+#knob svg { width: 40%; height: 40%; }
+#hint {
+  bottom: var(--bottom); transform: translateX(-50%); white-space: nowrap;
+  border-radius: 12px; font-size: 13px; padding: 4px 11px;
+}
+#stick.ready #base { border-color: var(--mint); }
+#stick.ready #knob { background: linear-gradient(#a1ffe6,#4dcfb2); border-color: #e0fff6; }
+#stick.ready #knob svg, #stick.active #hint { display: none; }
+#stick.active #base { bottom: auto; transform: translate(-50%, -50%); }
+#rotate { display: none; }
+#notice {
+  position: fixed; left: 50%; top: 25%; transform: translateX(-50%);
+  z-index: 5; max-width: 48%; padding: 8px 16px; border-radius: 14px;
+  background: #24181df5; color: #ffb3b3; text-align: center; pointer-events: none;
+}
+#overlay {
+  position: fixed; inset: 0; background: #03091080; z-index: 3;
+  display: grid; place-items: center;
+  padding: var(--top) var(--right) var(--bottom) calc(var(--left) + 196px);
+}
+.panel {
+  width: min(100%, 370px); max-height: calc(100dvh - var(--top) - var(--bottom)); overflow: auto;
+  margin-right: min(196px, max(0px, 100% - 370px));
+  padding: 16px; border-radius: 22px; background: #101822f7;
+  border: 1px solid var(--edge); box-shadow: 0 10px 42px #0005;
+}
+h2, p { margin: 0; }
+h2 { font-size: 19px; }
+#menu { padding-top: 6px; }
+#menuTitle { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+#close { background: transparent; border: 0; padding: 0; margin-right: -8px; }
+#choices, .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+#choices button { padding: 9px 6px; min-height: 54px; flex-direction: column; gap: 2px; border-radius: 13px; }
+#choices .current { color: var(--mint); border-color: var(--mint); background: #183735; }
+#choices small { white-space: normal; overflow-wrap: anywhere; font-weight: 500; font-size: 12px; }
+#choices small:empty { display: none; }
+#choices [data-do="torque_off"] { grid-column: 1/-1; min-height: 46px; background: transparent; color: #ffac96; margin-top: 4px; }
+#choices button:disabled { opacity: .62; cursor: default; }
+#confirm { padding: 22px; }
+#detail { font-weight: 500; margin: 10px 0 20px; line-height: 1.55; color: #d5dbe2; word-break: keep-all; }
+#accept { color: #081b1a; background: var(--mint); }
+#accept.warn { background: #ff978c; }
+@media (max-height: 340px), (max-width: 640px) {
+  :root { --left: max(10px, env(safe-area-inset-left)); --right: max(10px, env(safe-area-inset-right)); --top: 8px; --bottom: max(8px, env(safe-area-inset-bottom)); }
+  header { gap: 5px; font-size: 14px; }
+  header button, #status { padding: 0 9px; gap: 5px; }
+  #status { font-size: 13px; gap: 8px; }
+  #estop { width: 136px; height: 66px; font-size: 18px; left: var(--left); }
+  #overlay { padding-left: calc(var(--left) + 150px); }
+  .panel { margin-right: 0; }
+}
+@media (max-width: 580px) {
+  #mode svg:first-child, #bars { display: none; }
+  #speed, #mode, #status { padding: 0 6px; gap: 4px; }
+  #status span { gap: 4px; }
+  #latency { min-width: 0; }
+}
+@media (orientation: portrait) {
+  #camera, #hud { display: none; }
+  #rotate {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 22px; background: radial-gradient(ellipse at 50% 38%, #1a3139, #0c1219 65%);
+    padding-bottom: 16vh; font-size: clamp(19px, 6vw, 26px); font-weight: 730;
+    letter-spacing: -.035em;
+  }
+  #rotate svg { color: var(--mint); width: 78px; height: 78px; stroke-width: 1.7; }
+  #estop { left: 8%; width: 84%; height: 82px; font-size: 23px; bottom: calc(var(--bottom) + 6vh); }
+  #overlay { padding: var(--top) 5vw calc(var(--bottom) + 6vh + 104px); }
+  .panel { margin: 0; max-height: calc(94dvh - var(--top) - var(--bottom) - 104px); }
+  #notice { max-width: 90%; width: max-content; top: 12%; }
+}
+</style>
+</head>
+<body>
+<div id="camera">
+  <img id="feed" alt="" hidden>
+  <span id="cameraMessage">카메라 연결 중…</span>
+  <svg id="sight" viewBox="0 0 36 36" aria-hidden="true">
+    <path d="M18 2v7m0 18v7M2 18h7m18 0h7"/><circle cx="18" cy="18" r="1.6" fill="currentColor"/>
+  </svg>
+</div>
+<main id="hud">
+  <header>
+    <button id="mode" class="glass" aria-haspopup="dialog" aria-expanded="false" aria-controls="menu">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="m12 3 4 3v11l-4 4-4-4V6zM8 8 4 5 2 8m6 4H2m6 4-4 3-2-3m14-8 4-3 2 3m-6 4h6m-6 4 4 3 2-3"/>
+      </svg>
+      <span id="modeName">모드</span>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg>
+    </button>
+    <div id="status" class="glass">
+      <span id="link">
+        <svg id="signal" viewBox="0 0 24 24" aria-hidden="true" stroke-width="3.3">
+          <path d="M4 19v-2m5 2v-6m5 6V9m5 10V5"/>
+        </svg>
+        <b id="latency">연결 중…</b>
+      </span>
+      <i></i>
+      <span id="battery">
+        <svg id="cell" viewBox="0 0 26 22" aria-hidden="true">
+          <rect x="1" y="4" width="20" height="14" rx="3"/><path d="M24 9v4"/>
+          <rect id="charge" x="4" y="7" width="0" height="8" rx="1" stroke="none" fill="currentColor"/>
+        </svg>
+        <b id="power">배터리 –</b>
+      </span>
+    </div>
+    <button id="speed" class="glass">
+      <span id="bars" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span id="level">속도 1</span>
+    </button>
+    <button id="fs" class="glass" aria-label="가로 전체화면" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg>
+    </button>
+  </header>
+  <div id="stick" aria-disabled="true">
+    <div id="base">
+      <svg id="arrows" viewBox="0 0 160 160" aria-hidden="true">
+        <path d="m72 17 8-6 8 6m55 55 6 8-6 8m-55 55-8 6-8-6M17 88l-6-8 6-8"/>
+      </svg>
+      <div id="knob">
+        <svg viewBox="0 0 24 24" aria-label="잠김">
+          <rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/>
+        </svg>
+      </div>
+    </div>
+    <span class="glass" id="hint">연결 중…</span>
+  </div>
+</main>
+<div id="rotate">
+  <svg viewBox="0 0 64 64" aria-hidden="true">
+    <g transform="rotate(-45 32 32)" stroke-width="2.6">
+      <rect x="20" y="10" width="24" height="44" rx="5"/><path d="M29 49h6"/>
+    </g>
+    <path d="M33 6a25 25 0 0 1 25 25m-6-6 6 6 5-6M31 58A25 25 0 0 1 6 33m6 6-6-6-5 6"/>
+  </svg>
+  폰을 가로로 돌려 주세요
+</div>
+<button id="estop">
+  <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14"/><rect x="10" y="10" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></svg>
+  <span>비상 정지</span>
+</button>
+<div id="overlay" hidden>
+  <section id="menu" class="panel" role="dialog" aria-labelledby="menuTitle" hidden>
+    <h2 id="menuTitle">모드 선택
+      <button id="close" aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    </h2>
+    <div id="choices">
+      <button data-do="stand">기본자세<small></small></button>
+      <button data-do="walk_flat">평지<small></small></button>
+      <button data-do="walk_stairs">계단<small></small></button>
+      <button data-do="walk_gait">새 보행<small></small></button>
+      <button data-do="torque_off">토크 해제<small></small></button>
+    </div>
+  </section>
+  <section id="confirm" class="panel" role="alertdialog" aria-labelledby="question" aria-describedby="detail" hidden>
+    <h2 id="question"></h2>
+    <p id="detail"></p>
+    <div class="actions"><button id="cancel">취소</button><button id="accept"></button></div>
+  </section>
+</div>
+<div id="notice" role="alert" hidden></div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const landscape = matchMedia("(orientation: landscape)");
+const modes = {
+  unknown: "모름", limp: "힘 빠짐", standing: "일어서는 중", stand: "기본자세", settling: "멈추는 중",
+  walk_flat: "평지 보행", walk_stairs: "계단 보행", walk_gait: "새 보행"
+};
+const walks = new Set(["walk_flat", "walk_stairs", "walk_gait"]);
+const choices = document.querySelectorAll("[data-do]");
+const pad = $("stick");
+// Guest mode (12/20): the page is served through guest_gate.py for QR visitors. One driver at a time,
+// fixed slow speed, no mode menu, 비상 정지 allowed but only the operator releases it.
+const guest = window.RSP_GUEST === true;
+const timeout = 1500;
+let state = null, received = 0, latency = 0, expired = false;
+let pending = null, confirmation = null, noticeTimer;
+
+function notice(message) {
+  $("notice").textContent = message;
+  $("notice").hidden = false;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { $("notice").hidden = true; }, 3000);
+}
+
+function post(path, data, options) {
+  return fetch(path, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data), ...options
+  });
+}
+
+function online() {
+  return state && !expired && performance.now() - received < timeout;
+}
+
+function blocked(action) {
+  if (!online()) return expired ? "연결 끊김" : "상태 확인 중";
+  if (pending) return "처리 중";
+  const reason = state.ctl.can?.[action];
+  return reason === undefined ? "지원 안 됨" : reason;
+}
+
+function lockReason() {
+  if (!online()) return expired ? "연결 끊김" : "연결 중…";
+  if (pending) return "상태 확인 중";
+  const g = state.guest;
+  if (guest && g?.kicked) return "진행자가 연결을 끊었어요";
+  if (guest && g?.pending) return (g.name ? g.name + " · " : "") + "진행자 승인을 기다리는 중";
+  if (state.estop !== false) return "비상 정지 중";
+  if (!walks.has(state.ctl.mode)) return guest ? "진행자가 보행을 켜면 시작돼요" : "보행 모드를 선택하세요";
+  if (guest && g?.busy) return "다른 사람이 조종 중" + (g.waiting ? " · " + g.waiting + "명 대기" : "");
+  const limits = state.limits;
+  if (!Array.isArray(limits) || limits.length !== 4 || !limits.every(Number.isFinite)) return "속도 한계 확인 중";
+  return "";
+}
+
+function render() {
+  const live = online();
+  const mode = state?.ctl.mode;
+  const stopped = live && state.estop;
+  $("latency").textContent = live ? latency + " ms" : expired ? "연결 끊김" : "연결 중…";
+  $("link").classList.toggle("bad", expired);
+  $("modeName").textContent = live ? modes[mode] || "모름" : "모드";
+  $("mode").setAttribute("aria-label", "모드 선택, " + $("modeName").textContent);
+  const { v, pct } = live && state.battery || {};
+  const parts = [];
+  if (Number.isFinite(v)) parts.push(v.toFixed(2) + " V");
+  if (Number.isFinite(pct)) parts.push(pct + "%");
+  $("power").textContent = parts.join(" · ") || "배터리 –";
+  $("charge").setAttribute("width", Number.isFinite(pct) ? 14 * Math.min(1, Math.max(0, pct / 100)) : 0);
+  $("battery").classList.toggle("bad", Number.isFinite(pct) && pct < 20);
+  $("estop").classList.toggle("release", !!stopped);
+  $("estop").querySelector("span").textContent = stopped ? "정지 해제" : "비상 정지";
+  for (const button of choices) {
+    const action = button.dataset.do;
+    const reason = blocked(action);
+    button.disabled = reason !== null;
+    button.classList.toggle("current", live && mode === action);
+    button.querySelector("small").textContent = reason ?? "";
+  }
+  if (confirmation && (confirmation === "release" ? !stopped : blocked(confirmation) !== null)) {
+    const reason = confirmation === "release" ? null : blocked(confirmation);
+    closePanels();
+    if (reason) notice(reason);
+  }
+  greet();
+  const lock = lockReason();
+  if (lock) stopDrive();
+  pad.classList.toggle("ready", !lock);
+  pad.setAttribute("aria-disabled", String(!!lock));
+  const g = guest && state?.guest;
+  $("hint").textContent = lock || (g?.driver ? "조종 중 · 손을 떼면 멈춰요" : "앞뒤 이동 · 좌우 회전");
+}
+
+// 12/20 (user): right after connecting, offer 기본자세 in a popup. Once per page load, and only when the robot is not
+// already standing or walking, no panel is open and the server allows "stand" (estop/limp reasons are respected).
+let greeted = false;
+function greet() {
+  if (guest) return;
+  if (greeted || !online() || pending || !$("overlay").hidden) return;
+  const mode = state.ctl.mode;
+  if (state.estop || ["stand", "standing", "settling"].includes(mode) || walks.has(mode)) { greeted = !state.estop; return; }
+  if (blocked("stand") !== null) return;
+  greeted = true;
+  ask("stand", "기본자세로 일으킬까요?", "로봇 주변을 비우고 누르세요. 다리에 힘이 들어가며 약 5초 동안 일어섭니다.");
+}
+
+// A hanging request must not postpone the cutoff. Ignore a poll overtaken by a mode change.
+function disconnect() {
+  expired = true;
+  stopDrive();
+  render();
+}
+let watchdog = setTimeout(disconnect, timeout);
+let revision = 0;
+async function poll() {
+  const start = performance.now(), version = revision;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    const response = await fetch("/state", { cache: "no-store", signal: controller.signal });
+    if (!response.ok) return;
+    const next = await response.json();
+    if (!next?.ctl?.mode || typeof next.estop !== "boolean" || version !== revision) return;
+    const now = performance.now();
+    if (now - start >= timeout) return;
+    if (!online() || next.ctl.mode !== state.ctl.mode) stopDrive();
+    if (pending === "refresh") pending = null;
+    state = next;
+    received = now;
+    latency = Math.round(now - start);
+    expired = false;
+    clearTimeout(watchdog);
+    watchdog = setTimeout(disconnect, timeout);
+    render();
+  } catch {
+    // The independent watchdog also covers failed requests.
+  } finally {
+    clearTimeout(timer);
+    setTimeout(poll, 250);
+  }
+}
+
+// Only keep a live frame on screen. Avoid camera traffic in portrait or in the background.
+async function camera() {
+  if (!document.hidden && landscape.matches) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeout);
+    let url;
+    try {
+      const response = await fetch("/camera.jpg", { cache: "no-store", signal: controller.signal });
+      if (response.status !== 200) throw Error();
+      url = URL.createObjectURL(await response.blob());
+      $("feed").src = url;
+      await $("feed").decode();
+      $("feed").hidden = false;
+      $("cameraMessage").hidden = true;
+    } catch {
+      $("feed").hidden = true;
+      $("cameraMessage").textContent = "카메라 없음";
+      $("cameraMessage").hidden = false;
+    } finally {
+      clearTimeout(timer);
+      if (url) URL.revokeObjectURL(url);
+    }
+  }
+  setTimeout(camera, 200);
+}
+
+const scales = [0.4, 0.7, 1];
+let speed = 1;
+try {
+  const saved = Number(localStorage.getItem("rsp_m_speed"));
+  if ([1, 2, 3].includes(saved)) speed = saved;
+} catch {}
+if (guest) { speed = 1; $("speed").style.display = "none"; }
+function showSpeed() {
+  $("level").textContent = "속도 " + speed;
+  [...$("bars").children].forEach((bar, i) => bar.classList.toggle("lit", i < speed));
+}
+$("speed").onclick = () => {
+  speed = speed % 3 + 1;
+  showSpeed();
+  try { localStorage.setItem("rsp_m_speed", speed); } catch {}
+};
+
+const radius = 55;
+let touch = null;
+function stopDrive() {
+  if (!touch) return;
+  const { id, controller } = touch;
+  touch = null;
+  controller.abort();
+  post("/cmd", { vx: 0, vy: 0, wz: 0 }, { keepalive: true }).catch(() => {});
+  if (pad.hasPointerCapture(id)) pad.releasePointerCapture(id);
+  pad.classList.remove("active");
+  $("base").style.cssText = $("knob").style.cssText = "";
+}
+
+pad.onpointerdown = event => {
+  if (touch || event.button !== 0 || !landscape.matches || document.hidden || !$("overlay").hidden || lockReason()) return;
+  event.preventDefault();
+  pad.setPointerCapture(event.pointerId);
+  const rect = pad.getBoundingClientRect();
+  const x = event.clientX, y = event.clientY;
+  touch = { id: event.pointerId, x, y, forward: 0, turn: 0, controller: new AbortController() };
+  pad.classList.add("active");
+  $("base").style.left = (x - rect.left) + "px";
+  $("base").style.top = (y - rect.top) + "px";
+};
+
+function axis(pixels) {
+  const dead = 6;
+  return Math.sign(pixels) * Math.max(0, Math.abs(pixels) - dead) / (radius - dead);
+}
+
+pad.onpointermove = event => {
+  if (touch?.id !== event.pointerId) return;
+  const dx = event.clientX - touch.x, dy = event.clientY - touch.y;
+  const scale = radius / Math.max(radius, Math.hypot(dx, dy));
+  $("knob").style.transform = "translate(" + dx * scale + "px," + dy * scale + "px)";
+  touch.forward = axis(-dy * scale);
+  touch.turn = axis(-dx * scale);
+};
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+  pad.addEventListener(type, event => { if (touch?.id === event.pointerId) stopDrive(); });
+}
+
+setInterval(async () => {
+  const held = touch;
+  if (!held) return;
+  if (lockReason() || !landscape.matches || document.hidden) return stopDrive();
+  const [reverse, forward, , turn] = state.limits;
+  const factor = scales[speed - 1];
+  const vx = held.forward >= 0 ? held.forward * forward : -held.forward * reverse;
+  try {
+    const response = await post("/cmd", {
+      vx: vx * factor, vy: 0, wz: held.turn * turn * factor
+    }, { signal: held.controller.signal });
+    if (!response.ok && held === touch) {
+      stopDrive();
+      notice(response.status === 409 ? "지금은 이동할 수 없습니다" : "이동 명령 실패");
+    }
+  } catch {
+    if (held === touch) {
+      stopDrive();
+      notice("이동 명령을 보내지 못했습니다");
+    }
+  }
+}, 100);
+
+function closePanels() {
+  confirmation = null;
+  $("overlay").hidden = $("menu").hidden = $("confirm").hidden = true;
+  $("hud").inert = false;
+  $("mode").setAttribute("aria-expanded", "false");
+}
+
+function showPanel(id) {
+  stopDrive();
+  $("notice").hidden = true;
+  $("hud").inert = true;
+  $("overlay").hidden = false;
+  $("menu").hidden = id !== "menu";
+  $("confirm").hidden = id !== "confirm";
+  $("mode").setAttribute("aria-expanded", String(id === "menu"));
+  $(id === "menu" ? "close" : "cancel").focus({ preventScroll: true });
+}
+
+function ask(action, question, detail) {
+  confirmation = action;
+  $("question").textContent = question;
+  $("detail").textContent = detail;
+  $("accept").textContent = walks.has(action) ? "켜기" : action === "stand" ? "기본자세" : "해제";
+  $("accept").classList.toggle("warn", !walks.has(action) && action !== "stand");
+  showPanel("confirm");
+}
+
+async function change(action) {
+  closePanels();
+  const emergency = action === "stop" || action === "release";
+  if (action === "release" && (!online() || !state.estop || pending)) return;
+  if (!emergency && blocked(action) !== null) return;
+  stopDrive();
+  const version = ++revision;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+  pending = "sending";
+  render();
+  try {
+    const response = emergency
+      ? await post("/estop", { on: action === "stop" }, { keepalive: true, signal: controller.signal })
+      : await post("/mode", { do: action }, { signal: controller.signal });
+    const result = await response.json();
+    if (version === revision && (!response.ok || !result.ok)) notice(result.why || "명령 실패");
+  } catch {
+    if (version === revision) notice("명령을 보내지 못했습니다");
+  } finally {
+    clearTimeout(timer);
+    if (version === revision) {
+      // Require fresh state from after the operation before accepting a new gesture.
+      revision++;
+      pending = "refresh";
+    }
+  }
+}
+$("mode").onclick = () => guest ? notice("모드는 진행자가 바꿔요") : showPanel("menu");
+$("close").onclick = $("cancel").onclick = closePanels;
+$("overlay").onclick = event => { if (event.target === $("overlay")) closePanels(); };
+document.addEventListener("keydown", event => { if (event.key === "Escape") closePanels(); });
+for (const button of choices) {
+  button.onclick = () => {
+    const action = button.dataset.do;
+    if (blocked(action) !== null) return;
+    if (action === "torque_off") {
+      ask(action, "토크를 해제할까요?", "다리에 힘이 빠져 로봇이 주저앉습니다. 로봇을 손으로 받친 뒤 해제하세요.");
+    } else if (walks.has(action)) {
+      const caution = action === "walk_gait" ? "평지에서만 사용하세요. " :
+        action === "walk_stairs" ? "계단에서는 속도 상한이 낮아집니다. " : "";
+      ask(action, modes[action] + "을 켤까요?", caution + "스틱을 밀면 움직이고 손을 떼면 멈춥니다.");
+    } else {
+      change(action);
+    }
+  };
+}
+$("accept").onclick = () => { if (confirmation) change(confirmation); };
+function emergencyButton() {
+  if (online() && state.estop) {
+    if (guest) return notice("정지 해제는 진행자가 해요");
+    if (pending) return;
+    ask("release", "비상 정지를 해제할까요?", "해제 후 로봇을 손으로 받치고 기본자세부터 시작하세요.");
+  } else {
+    change("stop");
+  }
+}
+// A second thumb does not reliably generate a click while the stick holds the first pointer.
+$("estop").onpointerdown = event => {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  emergencyButton();
+};
+$("estop").onclick = event => { if (event.detail === 0) emergencyButton(); };
+
+$("fs").hidden = /iPhone|iPod/i.test(navigator.userAgent) || !document.documentElement.requestFullscreen;
+$("fs").onclick = async () => {
+  stopDrive();
+  try {
+    if (document.fullscreenElement) return await document.exitFullscreen();
+    await document.documentElement.requestFullscreen({ navigationUI: "hide" });
+    await screen.orientation.lock("landscape");
+  } catch {}
+};
+document.addEventListener("fullscreenchange", () => {
+  stopDrive();
+  $("fs").setAttribute("aria-label", document.fullscreenElement ? "전체화면 끄기" : "가로 전체화면");
+});
+function interrupt() {
+  stopDrive();
+  closePanels();
+}
+for (const type of ["pagehide", "blur", "orientationchange"]) window.addEventListener(type, interrupt);
+screen.orientation?.addEventListener("change", interrupt);
+landscape.addEventListener("change", interrupt);
+document.addEventListener("visibilitychange", interrupt);
+document.addEventListener("contextmenu", event => event.preventDefault());
+showSpeed();
+render();
+poll();
+camera();
+</script>
+</body>
+</html>

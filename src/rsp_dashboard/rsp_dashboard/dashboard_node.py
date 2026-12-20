@@ -231,6 +231,9 @@ class Dashboard(Node):
         # same endpoints as the control page; at /demo
         demo = _share("rsp_dashboard", "web", "demo.html")
         self.demo_html = demo.read_text(encoding="utf-8") if demo.exists() else None
+        # 12/20 (user: phones drive with a joystick): the mobile page at /m
+        mobile = _share("rsp_dashboard", "web", "mobile.html")
+        self.mobile_html = mobile.read_text(encoding="utf-8") if mobile.exists() else None
         # 12/11: the demo page (the 12/09 glass-sidebar version) loads its font, icons, CSS and JS from web/assets/
         self.assets = _share("rsp_dashboard", "web", "assets")
         self.server = ThreadingHTTPServer((g("bind"), int(g("port"))), self._handler())
@@ -632,6 +635,8 @@ class Dashboard(Node):
                 # 12/11 (user): the demo page is the main page at /; the control page moved to /control
                 if path in ("/", "/demo", "/demo.html") and node.demo_html is not None:
                     self._send(200, node.demo_html.encode(), "text/html; charset=utf-8")
+                elif path in ("/m", "/mobile", "/mobile.html") and node.mobile_html is not None:
+                    self._send(200, node.mobile_html.encode(), "text/html; charset=utf-8")
                 elif path in ("/", "/control", "/index.html"):
                     self._send(200, node.html.encode(), "text/html; charset=utf-8")
                 elif path.startswith("/assets/"):

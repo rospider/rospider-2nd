@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<title>ROSpider 진행자</title>
+<style>
+  :root { color-scheme: dark; --bg:#0f1115; --card:#171b23; --line:#2a3040; --dim:#9aa3b2; --blue:#3d7bff; --red:#ff4d4f; --green:#2ecc71; --amber:#f5a524; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:#e8eaf0; font:15px/1.4 system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif; padding:14px max(14px,env(safe-area-inset-right)) 40px max(14px,env(safe-area-inset-left)); }
+  h1 { font-size:17px; margin:0 0 12px; display:flex; gap:8px; align-items:center; }
+  .dot { width:9px; height:9px; border-radius:50%; background:var(--dim); display:inline-block; }
+  .dot.on { background:var(--green); } .dot.bad { background:var(--red); }
+  .grid { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:14px; }
+  .label { color:var(--dim); font-size:13px; }
+  .code { font:800 64px/1 ui-monospace,"SF Mono",Menlo,monospace; letter-spacing:10px; margin:6px 0 10px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  button { font:600 15px system-ui,-apple-system,sans-serif; min-height:44px; padding:0 16px; border-radius:12px; border:1px solid var(--line); background:#222838; color:#e8eaf0; cursor:pointer; }
+  button:active { transform:scale(.98); }
+  button.blue { background:var(--blue); border-color:var(--blue); }
+  button.red { background:var(--red); border-color:var(--red); }
+  button.green { background:#1f8f50; border-color:#1f8f50; }
+  button.small { min-height:36px; padding:0 12px; font-size:14px; }
+  .toggle { display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-top:1px solid var(--line); }
+  .toggle:first-of-type { border-top:0; }
+  .sw { position:relative; width:52px; height:30px; border-radius:15px; background:#333a48; border:0; min-height:0; padding:0; }
+  .sw::after { content:""; position:absolute; top:3px; left:3px; width:24px; height:24px; border-radius:50%; background:#fff; transition:left .15s; }
+  .sw.on { background:var(--green); } .sw.on::after { left:25px; }
+  .big { font-size:20px; font-weight:700; }
+  table { width:100%; border-collapse:collapse; }
+  td { padding:8px 4px; border-top:1px solid var(--line); vertical-align:middle; }
+  tr.off td { opacity:.45; }
+  .tag { font-size:12px; padding:2px 8px; border-radius:10px; background:#2a3040; white-space:nowrap; }
+  .tag.ok { background:#1d3b2a; color:#7ee2a8; } .tag.pending { background:#43361a; color:#ffd27a; } .tag.kicked { background:#4a1f22; color:#ff9a9c; } .tag.drive { background:#1b2d55; color:#9cc0ff; }
+  .acts { text-align:right; white-space:nowrap; }
+  .muted { color:var(--dim); }
+  #toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:#2a3040; padding:10px 16px; border-radius:12px; opacity:0; transition:opacity .2s; pointer-events:none; }
+  #toast.show { opacity:1; }
+</style>
+</head>
+<body>
+<h1><span class="dot" id="link"></span> ROSpider 체험 진행자 <span class="muted" id="robot" style="font-weight:400;font-size:14px"></span></h1>
+<div class="grid">
+  <div class="card">
+    <div class="label">입장 코드</div>
+    <div class="code" id="code">----</div>
+    <div class="row"><button id="newCode">새 코드</button><span class="muted" id="codeNote"></span></div>
+    <div style="margin-top:12px">
+      <div class="toggle"><div><b>코드 필요</b><div class="label">켜면 QR을 찍어도 코드를 입력해야 들어와요</div></div><button class="sw" id="needCode" aria-label="코드 필요"></button></div>
+      <div class="toggle"><div><b>승인 필요</b><div class="label">켜면 새로 들어온 사람은 승인해야 조종할 수 있어요</div></div><button class="sw" id="needOk" aria-label="승인 필요"></button></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="label">지금 조종 중</div>
+    <div class="big" id="driver" style="margin:6px 0 12px">없음</div>
+    <div class="row">
+      <button id="takeSeat">조종권 회수</button>
+      <button id="approveAll" class="green">대기 모두 승인</button>
+      <button id="kickAll">모두 끊기</button>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button id="estop" class="red" style="flex:1;min-height:56px;font-size:18px">비상 정지</button>
+    </div>
+    <div class="label" style="margin-top:8px">모드 변경(기본자세·보행)은 원래 조종 화면에서 해요.</div>
+  </div>
+</div>
+<div class="card" style="margin-top:12px">
+  <div class="row" style="justify-content:space-between"><b>접속자</b><span class="muted" id="count"></span></div>
+  <table><tbody id="list"></tbody></table>
+</div>
+<div id="toast"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const modes = { limp: "힘 빠짐", stand: "기본자세", standing: "일어서는 중", settling: "자세 잡는 중", walk_flat: "평지 보행", walk_stairs: "계단 보행", walk_gait: "새 보행", unknown: "모름" };
+let data = null;
+
+function toast(text) {
+  $("toast").textContent = text;
+  $("toast").classList.add("show");
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => $("toast").classList.remove("show"), 1800);
+}
+
+async function op(body, done) {
+  try {
+    const r = await fetch("/admin/api", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.ok === false) return toast(j.why || "실패했어요");
+    if (done) toast(done);
+    poll();
+  } catch { toast("연결 실패"); }
+}
+
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+function render() {
+  const d = data;
+  $("code").textContent = d.code;
+  $("needCode").classList.toggle("on", d.need_code);
+  $("needOk").classList.toggle("on", d.need_ok);
+  $("codeNote").textContent = d.need_code ? "" : "지금은 QR만으로 입장";
+  $("driver").textContent = d.driver || "없음";
+  const r = d.robot;
+  const stopped = r && r.estop;
+  $("robot").textContent = r ? (modes[r.mode] || r.mode) + (r.estop ? " · 비상 정지 중" : "") + (r.battery && r.battery.pct != null ? " · 배터리 " + r.battery.pct + "%" : "") : "로봇 연결 안 됨";
+  $("estop").textContent = stopped ? "정지 해제" : "비상 정지";
+  $("estop").className = stopped ? "green" : "red";
+  $("estop").style.cssText = "flex:1;min-height:56px;font-size:18px";
+  $("count").textContent = "접속 " + d.online + "명" + (d.pending ? " · 승인 대기 " + d.pending + "명" : "");
+  $("approveAll").style.display = d.pending ? "" : "none";
+  const label = { ok: "입장", pending: "승인 대기", kicked: "끊김" };
+  $("list").innerHTML = d.visitors.length ? d.visitors.map((v) => {
+    const tag = v.driver ? '<span class="tag drive">조종 중</span>' : '<span class="tag ' + v.status + '">' + label[v.status] + "</span>";
+    const acts = (v.status === "pending" ? '<button class="small green" data-op="approve" data-id="' + v.id + '">승인</button> ' : "")
+      + (v.status === "kicked" ? '<button class="small" data-op="unkick" data-id="' + v.id + '">다시 허용</button>' : '<button class="small" data-op="kick" data-id="' + v.id + '">끊기</button>');
+    const seen = v.online ? "접속 중" : v.ago + "초 전";
+    return '<tr class="' + (v.online ? "" : "off") + '"><td><b>' + esc(v.name) + '</b><div class="label">' + esc(v.dev) + " · " + seen + (v.drove ? " · " + v.drove + "초 조종" : "") + "</div></td><td>" + tag + '</td><td class="acts">' + acts + "</td></tr>";
+  }).join("") : '<tr><td class="muted">아직 아무도 없어요</td></tr>';
+}
+
+async function poll() {
+  try {
+    const r = await fetch("/admin/api", { cache: "no-store" });
+    if (r.status === 403) { $("link").className = "dot bad"; return; }
+    data = await r.json();
+    $("link").className = "dot on";
+    render();
+  } catch { $("link").className = "dot bad"; }
+}
+
+$("list").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-op]");
+  if (!b) return;
+  const msg = { approve: "승인했어요", kick: "연결을 끊었어요", unkick: "다시 허용했어요" }[b.dataset.op];
+  op({ op: b.dataset.op, id: b.dataset.id }, msg);
+});
+$("newCode").onclick = () => op({ op: "new_code" }, "새 코드를 만들었어요 (이미 들어온 사람은 그대로)");
+$("needCode").onclick = () => data && op({ op: "set", need_code: !data.need_code });
+$("needOk").onclick = () => data && op({ op: "set", need_ok: !data.need_ok });
+$("takeSeat").onclick = () => op({ op: "take_seat" }, "조종권을 회수했어요");
+$("approveAll").onclick = () => op({ op: "approve_all" }, "모두 승인했어요");
+$("kickAll").onclick = () => confirm("접속한 모든 사람의 연결을 끊을까요?") && op({ op: "kick_all" }, "모두 끊었어요");
+$("estop").onclick = () => {
+  if (data && data.robot && data.robot.estop) {
+    if (confirm("비상 정지를 해제할까요? 로봇 주변을 확인하세요.")) op({ op: "release" }, "정지 해제");
+  } else op({ op: "estop" }, "비상 정지");
+};
+poll();
+setInterval(poll, 1000);
+</script>
+</body>
+</html>
