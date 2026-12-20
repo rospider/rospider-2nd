@@ -171,7 +171,7 @@ def parse():
     ap.add_argument("--tag_view", default="501,550,400,90,500",
                     help="joint1..5 pulses to look at the tags from (12/20: the camera 0.30 m up, 0.135 m ahead -> both tags 200 mm "
                          "apart in the picture for a seam 0.32~0.40 m ahead, 0.10~0.20 m up; --view is too close, 0.21 m)")
-    ap.add_argument("--tag_view_fallback", default="500,500,336,85,500",
+    ap.add_argument("--tag_view_fallback", default="500,500,336,85,500;500,500,444,94,500",
                     help="with --tag_view here: where to look from if no tag is seen from here (runs 9-12 saw both there)")
     ap.add_argument("--tag_scan", default="0,-40,40", help="joint1 pulse offsets from --tag_view to try until both tags are seen")
     ap.add_argument("--tag_pair_tol", type=float, default=20.0, help="stop if the two tags are this far from their known spacing [mm]")
@@ -846,13 +846,17 @@ def main():
         seams = []
         if args.tags:
             s_t, why_t, q_t = tag_seam(io, cam, servos, view_p, args)
-            if s_t is None and here is not None and args.tag_view_fallback:
-                # 12/20 run 13: after the leg alignment the arm was at 567/160 (joint3/4), not 336/85 as in runs 9-10,
-                # and saw no tag from there: go to the pose the tags were seen from and scan as before
-                out(step="tags_here_failed", why=why_t, to=args.tag_view_fallback)
-                view_p = [int(v) for v in args.tag_view_fallback.split(",")]
+            # 12/20 run 13: after the leg alignment the arm was at 567/160 (joint3/4), not 336/85 as in runs 9-10,
+            # and saw no tag from there: go to the pose the tags were seen from and scan as before. 12/21 run 20
+            # (robot moved by hand, then aligned): from 336/85 the tags sat cut at the picture's top edge; choi's
+            # survey pose 444/94 looks higher. Poses separated by ';', tried in turn.
+            for fb in [v.strip() for v in (args.tag_view_fallback or "").split(";") if v.strip()]:
+                if s_t is not None or here is None:
+                    break
+                out(step="tags_here_failed", why=why_t, to=fb)
+                view_p = [int(v) for v in fb.split(",")]
                 q_view = servos.angles(view_p)
-                args.tag_view, args.tag_scan = args.tag_view_fallback, "0,-40,40"
+                args.tag_view, args.tag_scan = fb, "0,-40,40"
                 io.send(servos.pulses(q_view), 3.0 * args.slow / 2, q_view)
                 io.spin(1.0)
                 s_t, why_t, q_t = tag_seam(io, cam, servos, view_p, args)
