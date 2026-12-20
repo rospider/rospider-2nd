@@ -57,6 +57,7 @@ K_RGB_12_17 = np.array([[418.26, 0, 326.03], [0, 419.13, 189.92], [0, 0, 1.0]]) 
 
 
 def out(**k):
+    k.setdefault("wall", round(time.time(), 3))           # 12/20: to match the lines with cam_capture.py pictures
     print(json.dumps(k, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)), flush=True)
 
 
@@ -134,6 +135,14 @@ def parse():
     ap.add_argument("--lsq_slope_prior", type=float, default=2.0, help="weight of 'no slope' in looks at a 10 cm lever")
     ap.add_argument("--lsq_reject_mm", type=float, default=6.0, help="a sample farther than max(this, 3 robust sigma) from the line is dropped")
     ap.add_argument("--lsq_rate_mm_s", type=float, default=15.0, help="most the commanded correction changes per second")
+    ap.add_argument("--sag_ff", type=float, default=0.87,
+                    help="share of joint2's measured sag (as a side shift of the beam) added to the command before "
+                         "any look (12/20 runs 9, 10: 0.87 in both; 0 = off)")
+    ap.add_argument("--lsq_local_n", type=int, default=4,
+                    help="add the median of the last N looks' distance from the line when over --lsq_local_min_mm "
+                         "(12/20: the arm jumped 7~9 mm at once; replay of runs 9-13: 5 mm hits 153 -> 166 of 172); 0 = off")
+    ap.add_argument("--lsq_local_min_mm", type=float, default=2.0)
+    ap.add_argument("--sag_ff_rate_mm_s", type=float, default=20.0, help="most that sag part changes per second")
     ap.add_argument("--lsq_deadband_mm", type=float, default=0.4, help="changes smaller than this are not sent (no servo dither)")
     ap.add_argument("--trt", default="", help="TensorRT engine folder (Jetson host's onnxruntime): YOLO in ~24 ms instead of ~0.6 s; empty = CPU/CUDA")
     ap.add_argument("--tags", default="", help="empty: the seam from depth (as before). 12/20 (choi): the seam from two AprilTags on the jig wall, e.g. 2:100:62.5,3:-100:62.5 (tag centre 62.5 mm above the seam, user ruler): 'ID:along_mm:rise_mm,...' (along: robot's left +), e.g. 2:100:70,3:-100:70")
@@ -144,6 +153,8 @@ def parse():
     ap.add_argument("--tag_view", default="501,550,400,90,500",
                     help="joint1..5 pulses to look at the tags from (12/20: the camera 0.30 m up, 0.135 m ahead -> both tags 200 mm "
                          "apart in the picture for a seam 0.32~0.40 m ahead, 0.10~0.20 m up; --view is too close, 0.21 m)")
+    ap.add_argument("--tag_view_fallback", default="500,500,336,85,500",
+                    help="with --tag_view here: where to look from if no tag is seen from here (runs 9-12 saw both there)")
     ap.add_argument("--tag_scan", default="0,-40,40", help="joint1 pulse offsets from --tag_view to try until both tags are seen")
     ap.add_argument("--tag_pair_tol", type=float, default=20.0, help="stop if the two tags are this far from their known spacing [mm]")
     ap.add_argument("--replay", default="", help="PC: a frame_grab npz; detect and plan only, no ROS")
@@ -184,10 +195,20 @@ class LsqCorrector:
     (c0 = 0 with weight `prior` looks, k = 0 with weight `slope_prior` looks at a 10 cm lever); samples farther than
     max(reject, 3 robust sigma) from the line are dropped and the line refitted. The command follows the line at the
     tool's place, at most max_rate [m/s] and not for changes under the deadband. Same interface as DotCorrector
-    (update, seek, offset, side, lost, log; gain/step are ignored) plus target_at(tip) and offset_at(tip)."""
+    (update, seek, offset, side, lost, log; gain/step are ignored) plus target_at(tip) and offset_at(tip).
+
+    Sag feed-forward (12/20, from runs 9 and 10): the correction the tool needed was not a line along the seam; it
+    stepped by 8~10 mm right of the middle in both runs, where joint2 turns from unfolding to folding and its
+    measured sag went from -4 to 0 deg over 5~8 cm (the servo's play taken up the other way). The side shift of
+    the beam that joint2's measured sag makes, times 0.87, took the needed correction's spread from 6.1 to ~2 mm
+    (fitted on one run, the same on the other; the other joints' sags did not help). So the command is
+        line(a) - sag_ff * shift(now)          (the line fitted to c + sag_ff * shift(at the look))
+    `feed(shift)` sets the sag part (first call at once, then at most ff_rate per row); `side` stays the line part;
+    `total` = side + ff is what the arm is sent (offset)."""
 
     def __init__(self, seam, rate_hz=10.0, prior=0.5, slope_prior=2.0, reject=0.006, max_rate=0.015,
-                 deadband=0.0004, limit=0.060, gate=0.080, seek_step=0.008):
+                 deadband=0.0004, limit=0.060, gate=0.080, seek_step=0.008, sag_ff=0.0, ff_rate=0.020,
+                 local_n=0, local_min=0.002):
         from rsp_arm.gap import seam_axes
         self.seam = seam
         self.d, self.s_ax, _ = seam_axes(seam)
@@ -201,10 +222,31 @@ class LsqCorrector:
         self.applied = 0.0                          # set by the caller: the correction when the measured picture was taken
         self.lost, self.log, self.rms = 0, [], None
         self.gain = self.step = 0.0
+        self.sag_ff, self.ff_rate = sag_ff, ff_rate
+        self.ff, self.ff_fed, self.shift = 0.0, False, 0.0   # the sag part [m]; joint2's beam shift last fed [m]
+        # 12/20 run 13: the arm jumped 7~9 mm within one picture (seam and beam distance together, no joint read
+        # changed); the line, which drops such samples as outliers, took ~5 cm to follow. local_n > 0: the median
+        # of the last local_n samples' distance from the line (outliers too) is added when it is over local_min.
+        self.local_n, self.local_min, self.bias = local_n, local_min, 0.0
+
+    @property
+    def total(self) -> float:
+        return float(np.clip(self.side + self.ff, -self.limit, self.limit))
 
     @property
     def offset(self) -> np.ndarray:
-        return self.side * self.s_ax
+        return self.total * self.s_ax
+
+    def feed(self, shift: float) -> float:
+        """joint2's measured sag as the beam's side shift [m] now -> the sag part of the command"""
+        self.shift = float(shift)
+        want = -self.sag_ff * self.shift
+        if not self.ff_fed:
+            self.ff, self.ff_fed = want, True
+        else:
+            m = self.ff_rate / self.rate_hz
+            self.ff += float(np.clip(want - self.ff, -m, m))
+        return self.ff
 
     def _fit(self):
         A = np.asarray(self.samples, float)
@@ -231,12 +273,16 @@ class LsqCorrector:
             keep = new
         self.c0, self.k, self.keep = float(c0), float(k), keep
         self.rms = float(np.sqrt(np.mean(r[keep] ** 2))) if keep.any() else None
+        self.bias = 0.0
+        if self.local_n and len(r) >= self.local_n:
+            b = float(np.median(r[-self.local_n:]))
+            self.bias = b if abs(b) >= self.local_min else 0.0
 
     def target_at(self, tip) -> float:
         if not self.samples:
             return self.side
         a = float((np.asarray(tip, float) - self.seam.a) @ self.d)
-        return float(np.clip(self.c0 + self.k * (a - self.a_ref), -self.limit, self.limit))
+        return float(np.clip(self.c0 + self.k * (a - self.a_ref) + self.bias, -self.limit, self.limit))
 
     def offset_at(self, tip) -> np.ndarray:
         """the command for the next row: toward the line at `tip`, rate limited, deadband"""
@@ -258,27 +304,29 @@ class LsqCorrector:
         g = seam_gap(self.seam, spot) if spot is not None else None
         if g is None or g.dist > self.gate:
             self.lost += 1
-            rec = {"seen": False, "side_mm": None, "corr_mm": self.side * 1000, "lost": self.lost,
+            rec = {"seen": False, "side_mm": None, "corr_mm": self.total * 1000, "lost": self.lost,
                    "far_mm": None if g is None else g.dist * 1000}
         else:
             self.lost = 0
-            c = self.applied - g.side
+            need = self.applied - g.side                   # the whole correction the tool needed there
+            c = need + self.sag_ff * self.shift            # less the part joint2's sag explains: the line's sample
             self.samples.append((g.along, c))
             self._fit()
             rec = {"seen": True, "along_mm": g.along * 1000, "side_mm": g.side * 1000, "out_mm": g.standoff * 1000,
+                   "need_mm": round(need * 1000, 2), "ff_mm": round(self.ff * 1000, 2),
                    "sample_mm": round(c * 1000, 2), "used": bool(self.keep[-1]), "fit_c0_mm": round(self.c0 * 1000, 2),
-                   "fit_mm_per_10cm": round(self.k * 100, 2), "n": int(self.keep.sum()),
+                   "fit_mm_per_10cm": round(self.k * 100, 2), "n": int(self.keep.sum()), "bias_mm": round(self.bias * 1000, 2),
                    "dropped": int(len(self.keep) - self.keep.sum()),
-                   "fit_rms_mm": None if self.rms is None else round(self.rms * 1000, 2), "corr_mm": self.side * 1000}
+                   "fit_rms_mm": None if self.rms is None else round(self.rms * 1000, 2), "corr_mm": self.total * 1000}
         self.log.append(rec)
         return rec
 
     def seek(self, sign: float) -> dict:
         """the spot on one face but no seam: before any sample, move toward the corner (as DotCorrector)"""
         self.lost = 0
-        if not self.samples:
+        if not self.samples and not self.ff_fed:          # 12/20 run 11: with the sag fed, seeking blind went +12 mm
             self.side = float(np.clip(self.side - float(sign) * self.seek_step, -self.limit, self.limit))
-        rec = {"seen": False, "seek": float(sign), "side_mm": None, "corr_mm": self.side * 1000}
+        rec = {"seen": False, "seek": float(sign), "side_mm": None, "corr_mm": self.total * 1000}
         self.log.append(rec)
         return rec
 
@@ -397,6 +445,7 @@ class RosIO:
         self.rgb = self.depth = self.K_rgb = self.K_depth = None
         self.q_cmd = None                                   # the arm angles last sent [rad, joint1..5]
         self.sag = np.zeros(5)                              # measured - commanded, per joint (our driver's reads)
+        self.sag_good = np.zeros(5)                         # the same, but a bad read keeps the last good one (sag_ff)
         self.n.create_subscription(JointState, "/rsp/hw/joint_states_measured", self._meas, 50)
         self.n.create_subscription(Image, "/depth_cam/rgb/image_raw", self._rgb, qos_profile_sensor_data)
         self.n.create_subscription(Image, "/depth_cam/depth/image_raw", self._depth, qos_profile_sensor_data)
@@ -418,6 +467,8 @@ class RosIO:
                 k = ARM.index(name)
                 d = float(pos) - float(self.q_cmd[k])
                 self.sag[k] = d if abs(d) < 0.1 else 0.0      # larger = still moving or a bad read: not a sag
+                if abs(d) < 0.1:
+                    self.sag_good[k] = d
 
     def cam_q(self, q):
         """joint angles for the camera's pose: commanded + the last measured sag."""
@@ -494,7 +545,13 @@ class BoardIO(RosIO):
     weld_run.py does) instead of to our rsp container's driver: no container is needed, so choi's leg alignment
     and this pass run one after the other without taking our stack down and up (12/20 user: the switch was slow).
     Pictures still come over ROS from the camera driver. The arm's measured angles (sag) are read one servo at a
-    time between commands, as our driver did."""
+    time between commands, as our driver did.
+
+    12/20 (sag feed-forward): joint2 is read every other time and a read every READ_S, so its sag is at most
+    ~0.25 s old (it was 1 s: round robin of 4 at 0.25 s; in run 9 the start's sag change showed 14 rows late)."""
+
+    READ_ORDER = (1, 0, 1, 2, 1, 3)                        # joint index: 2, 1, 2, 3, 2, 4
+    READ_S = 0.12
 
     def __init__(self, device="/dev/rrc"):
         super().__init__()
@@ -507,6 +564,20 @@ class BoardIO(RosIO):
         self.board.enable_reception()
         self.servo_t = None
         self._k_read, self._t_read = 0, 0.0
+        self._imu = []                                     # board IMU (ax ay az gx gy gz) since the last imu_take
+
+    def imu_take(self):
+        """12/20 run 11: the start's 3~4 cm and the ends moved by 10+ mm with the joints' sag reads unchanged; is it
+        the body tilting on its legs? -> the body's tilt [deg] (mean accelerometer) and the largest turn rate
+        [deg/s] since the last call, for the log."""
+        A, self._imu = np.asarray(self._imu, float), []
+        if not len(A):
+            return None
+        ax, ay, az = A[:, :3].mean(0)
+        g = A[:, 3:6]
+        return {"roll": round(math.degrees(math.atan2(ay, az)), 2),
+                "pitch": round(math.degrees(math.atan2(-ax, math.hypot(ay, az))), 2),
+                "gyro_max": round(float(np.abs(g).max()), 2), "n": len(A)}
 
     def set_servos(self, servos):
         self.servo_t = servos.t
@@ -561,7 +632,7 @@ class BoardIO(RosIO):
         """the next arm servo's position -> sag (measured - commanded) for that joint"""
         if self.servo_t is None or self.q_cmd is None:
             return
-        k = self._k_read % 4
+        k = self.READ_ORDER[self._k_read % len(self.READ_ORDER)]
         self._k_read += 1
         t = self.servo_t[ARM[k]]
         p = self._read(int(t["id"]), 0x05, "<BBbh")
@@ -570,12 +641,18 @@ class BoardIO(RosIO):
         a = (int(p) - 500 - t.get("offset", 0)) * PULSE * t.get("direction", 1)
         d = a - float(self.q_cmd[k])
         self.sag[k] = d if abs(d) < 0.1 else 0.0
+        if abs(d) < 0.1:
+            self.sag_good[k] = d
 
     def spin(self, s):
         end = time.time() + s
         while time.time() < end:
             self.rclpy.spin_once(self.n, timeout_sec=0.01)
-            if time.time() - self._t_read > 0.25 and end - time.time() > 0.02:
+            m = self.board.get_imu()
+            if m is not None:
+                self._imu.append(m)
+                del self._imu[:-200]
+            if time.time() - self._t_read > self.READ_S and end - time.time() > 0.02:
                 self._t_read = time.time()
                 self._read_one()
 
@@ -737,6 +814,16 @@ def main():
         seams = []
         if args.tags:
             s_t, why_t, q_t = tag_seam(io, cam, servos, view_p, args)
+            if s_t is None and here is not None and args.tag_view_fallback:
+                # 12/20 run 13: after the leg alignment the arm was at 567/160 (joint3/4), not 336/85 as in runs 9-10,
+                # and saw no tag from there: go to the pose the tags were seen from and scan as before
+                out(step="tags_here_failed", why=why_t, to=args.tag_view_fallback)
+                view_p = [int(v) for v in args.tag_view_fallback.split(",")]
+                q_view = servos.angles(view_p)
+                args.tag_view, args.tag_scan = args.tag_view_fallback, "0,-40,40"
+                io.send(servos.pulses(q_view), 3.0 * args.slow / 2, q_view)
+                io.spin(1.0)
+                s_t, why_t, q_t = tag_seam(io, cam, servos, view_p, args)
             if s_t is None:
                 out(step="detect", ok=False, how="tags", why=why_t)
                 raise RuntimeError(f"tags: {why_t}")
@@ -813,7 +900,9 @@ def main():
             corr = LsqCorrector(seam, rate_hz=args.rate, prior=args.lsq_prior, slope_prior=args.lsq_slope_prior,
                                 reject=args.lsq_reject_mm / 1000, max_rate=args.lsq_rate_mm_s / 1000,
                                 deadband=args.lsq_deadband_mm / 1000, limit=args.corr_limit_mm / 1000,
-                                gate=args.corr_gate_mm / 1000)
+                                gate=args.corr_gate_mm / 1000, sag_ff=args.sag_ff,
+                                ff_rate=args.sag_ff_rate_mm_s / 1000, local_n=args.lsq_local_n,
+                                local_min=args.lsq_local_min_mm / 1000)
         else:
             corr = DotCorrector(seam, gain=args.gain)
         hows_l = []
@@ -867,6 +956,16 @@ def main():
 
         tip0 = pl.tip[k0]
         q_rest = q_now.copy()                                 # ik_soft pulls joint2..4 back toward this pose
+        ff_on = isinstance(corr, LsqCorrector) and args.sag_ff > 0
+
+        def sag_shift(q):
+            """the beam's side shift [m] that joint2's last measured sag makes at q (see LsqCorrector)"""
+            dq = np.zeros(len(q))
+            dq[1] = getattr(io, "sag_good", io.sag)[1]
+            return float((arm.fk(np.asarray(q, float) + dq)[0] - arm.fk(q)[0]) @ corr.s_ax)
+
+        def total():
+            return corr.total if hasattr(corr, "total") else corr.side
 
         def ik(p, q):
             return arm.ik_soft(p, pl.pitch, q, rest=q_rest, w_pitch=args.ik_pitch_w,
@@ -875,6 +974,13 @@ def main():
         corr.gain = args.gain
         for it in range(args.aim_iters):
             io.spin(args.settle)                              # let the arm stop shaking before it is measured
+            if ff_on and it == 0:                             # joint2's sag known before any look: aim with it
+                corr.feed(sag_shift(q_now))
+                q_new, ok = ik(tip0 + corr.offset, q_now)
+                if ok and abs(corr.ff) > 0.001:
+                    io.send(servos.pulses(q_new), 0.5, q_new)
+                    q_now = q_new
+                    io.spin(args.settle)
             # several pictures, the median side (12/17 evening: single looks flipped by +-8 mm between aims)
             got = []
             for _ in range(args.aim_frames):
@@ -889,12 +995,14 @@ def main():
             else:
                 sp, info = got[-1]
             if hasattr(corr, "applied"):
-                corr.applied = corr.side
+                corr.applied = total()
+            if ff_on:
+                corr.shift = sag_shift(q_now)
             rec = corr.seek(info["seek"]) if info["how"] == "seek" else corr.update(sp)
             if hasattr(corr, "target_at") and rec.get("seen"):
                 corr.side = corr.target_at(tip0)
-                rec["corr_mm"] = corr.side * 1000
-            out(step="aim", iter=it, spot=sp, sag_deg=np.degrees(io.sag), **info, **rec)
+                rec["corr_mm"] = total() * 1000
+            out(step="aim", iter=it, spot=sp, sag_deg=np.degrees(io.sag), **{**info, **rec})
             if rec["seen"] and abs(rec["side_mm"]) < args.aim_tol * 1000:
                 break
             if not rec["seen"]:                               # no seam where the pass starts (past the plate's end):
@@ -912,7 +1020,7 @@ def main():
         # the rows at --rate; each result is applied as soon as it is there (a look takes ~0.3 s on the Jetson).
         # --sync_looks: measure every --look_every rows with the arm waiting (the fake-robot tests).
         import threading
-        lock, results, shared = threading.Lock(), [], {"q": q_now.copy(), "c": corr.side, "stop": False}
+        lock, results, shared = threading.Lock(), [], {"q": q_now.copy(), "c": total(), "stop": False}
 
         def worker():
             last = 0.0
@@ -940,15 +1048,17 @@ def main():
             for q, ph, tip in zip(pl.Q[k0:], pl.phase[k0:], pl.tip[k0:]):
                 if ph != PASS:
                     break
+                if ff_on:
+                    corr.feed(sag_shift(q_now))
                 off = corr.offset_at(tip) if hasattr(corr, "offset_at") else corr.offset
                 q_new, ok = ik(tip + off, q_now)
                 q_now = q_new if ok else q_now
                 with lock:
-                    shared["q"], shared["c"] = q_now.copy(), corr.side
+                    shared["q"], shared["c"] = q_now.copy(), total()
                 io.send(servos.pulses(q_now), 1.0 / args.rate, q_now)
                 k += 1
                 if args.sync_looks:
-                    new = [(see(io.rgb[1], io.depth[1], q_now), corr.side)] if k % args.look_every == 0 else []
+                    new = [(see(io.rgb[1], io.depth[1], q_now), total())] if k % args.look_every == 0 else []
                 else:
                     with lock:
                         new, results[:] = results[:], []
@@ -958,8 +1068,11 @@ def main():
                         raise RuntimeError(info["why"])
                     if hasattr(corr, "applied"):
                         corr.applied = cc
+                    if ff_on:
+                        corr.shift = sag_shift(q_now)
                     rec = corr.seek(info["seek"]) if info["how"] == "seek" else corr.update(sp)
-                    out(step="pass", row=k, spot=sp, sag_deg=np.degrees(io.sag), **info, **rec)
+                    out(step="pass", row=k, spot=sp, sag_deg=np.degrees(io.sag), **{**info, **rec},
+                        imu=io.imu_take() if hasattr(io, "imu_take") else None)
                     if args.max_lost and corr.lost >= args.max_lost:
                         out(step="pass_stopped", why=f"no usable measure in {corr.lost} looks in a row", row=k)
                         stop = True
@@ -983,7 +1096,7 @@ def main():
         hows = {h: hows_l.count(h) for h in set(hows_l)}
         side = np.array([r["side_mm"] for r in seen]) if seen else np.array([np.nan])
         out(step="done", rows_done=k, rows_planned=int((pl.phase == PASS).sum()), looks=len(corr.log), seen=len(seen), how=hows, side_mm_mean=float(np.mean(side)),
-            side_mm_absmax=float(np.max(np.abs(side))), correction_mm=corr.side * 1000, temps=io.temps())
+            side_mm_absmax=float(np.max(np.abs(side))), correction_mm=total() * 1000, temps=io.temps())
         return 0
     except KeyboardInterrupt:
         out(step="stopped", why="Ctrl+C: laser off, the arm holds")

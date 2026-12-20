@@ -102,3 +102,35 @@ def test_seam_from_plan_follows_a_moved_jig_without_depth():
     assert abs(abs(float(s.direction @ dr)) - 1.0) < 1e-9
     why = []
     assert seam_from_plan(np.array(kp[:3]), plan, Kc, T, why=why) is None and why
+
+
+def test_seam_from_plan_drops_keypoints_past_the_plate_end():
+    """12/20 run 11: at the plate's end the model still gives all 11 keypoints, the ones past the end on the floor
+    bent the line ~10 mm. Those past the planned seam's end are dropped; the line through the rest is right."""
+    from rsp_arm.seam import Seam
+    from rsp_arm.seam_yolo import seam_from_plan
+    Kc = (418.26, 419.13, 326.03, 189.92)
+    p = math.radians(50.0)
+    fwd = np.array([math.cos(p), 0.0, -math.sin(p)])
+    right = np.array([0.0, -1.0, 0.0])
+    T = np.eye(4)
+    T[:3, :3] = np.stack([right, np.cross(fwd, right), fwd], 1)
+    T[:3, 3] = [0.15, 0.0, 0.30]
+    z0 = 0.065
+    n_h, n_v = np.array([0.0, 0.0, 1.0]), np.array([-1.0, 0.0, 0.0])
+    bis = (n_h + n_v) / np.linalg.norm(n_h + n_v)
+    plan = Seam(np.array([0.34, 0.02, z0]), np.array([0.34, -0.38, z0]), np.array([0.0, -1.0, 0.0]),
+                (n_h, n_v), bis, 90.0, 0.0, 999)             # the plate starts at y 0.02
+    pts = [np.array([0.34, y, z0]) for y in np.linspace(0.02, -0.06, 6)]          # on the plate: on the seam
+    pts += [np.array([0.34 + 0.25 * (y - 0.02), y, z0]) for y in np.linspace(0.035, 0.08, 5)]   # past it: off
+    Ti = np.linalg.inv(T)
+    kp = []
+    for P in pts:
+        q = Ti[:3, :3] @ P + Ti[:3, 3]
+        kp.append([Kc[0] * q[0] / q[2] + Kc[2], Kc[1] * q[1] / q[2] + Kc[3]])
+    kp = np.array(kp)
+    bent = seam_from_plan(kp, plan, Kc, T, ends=None)
+    s = seam_from_plan(kp, plan, Kc, T)
+    off = lambda sm: abs(float(0.5 * (sm.a + sm.b)[0]) - 0.34)    # noqa: E731
+    assert off(bent) > 0.003
+    assert off(s) < 1e-6 and s.n_points == 6 if hasattr(s, "n_points") else off(s) < 1e-6

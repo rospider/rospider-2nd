@@ -207,13 +207,17 @@ def _faces_line(kp, na, ca, nb, cb, K, why: list, max_px: float = 4.0):
 
 
 def seam_from_plan(kp: np.ndarray, plan: Seam, K, T_base_cam: np.ndarray, why: list | None = None,
-                   kconf: np.ndarray | None = None, min_kconf: float = 0.5, min_cos: float = 0.2) -> Seam | None:
+                   kconf: np.ndarray | None = None, min_kconf: float = 0.5, min_cos: float = 0.2,
+                   ends: float | None = 0.003) -> Seam | None:
     """The seam from the YOLO keypoints WITHOUT depth (12/20, user: "depth는 초기 계획기로만 두고 yolo로 보정",
     "depth가 죽더라도 가깝게"): each keypoint's ray meets the planned seam's floor face (the face whose normal is
     the most vertical in base_link, through the planned line). A jig that moved on the floor keeps that plane, so
     the line found there follows a shift or turn of the jig; only an error in the planned floor height leaks in
     (about 1:1 at a 45 deg view). plan: the seam in base_link (tags or the first depth look). Returns the seam in
-    base_link (normals and opening from the plan), or None (reason in `why`)."""
+    base_link (normals and opening from the plan), or None (reason in `why`).
+    ends: keypoints farther than this past the planned seam's ends are dropped (12/20 run 11: at the plate's left
+    end the model still gives all 11 keypoints, 5 of them past the plate on the floor; the line through them was
+    10~12 mm off for the first 3~4 cm). None keeps them all."""
     why = [] if why is None else why
     if np.ndim(K) == 2:
         K = (K[0][0], K[1][1], K[0][2], K[1][2])
@@ -242,6 +246,12 @@ def seam_from_plan(kp: np.ndarray, plan: Seam, K, T_base_cam: np.ndarray, why: l
         why.append(f"only {len(P)} keypoint rays meet the planned floor face")
         return None
     P = np.array(P)
+    if ends is not None:
+        al0 = (P - p0) @ np.asarray(plan.direction, float)
+        P = P[(al0 >= -ends) & (al0 <= plan.length + ends)]
+        if len(P) < 4:
+            why.append(f"only {len(P)} keypoints on the plate (the rest past its ends)")
+            return None
     c = P.mean(0)
     dl = np.linalg.svd(P - c, full_matrices=False)[2][0]
     if dl @ plan.direction < 0:

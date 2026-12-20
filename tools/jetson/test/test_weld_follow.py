@@ -139,7 +139,7 @@ def run(sag, dist=0.10, extra=(), measured=True):
 
 
 def test_aim_and_pass_take_out_a_joint2_sag():
-    rc, lines, fake = run([0.0, 0.03, 0.0, 0.0, 0.0])                     # joint2 ~7 pulses back
+    rc, lines, fake = run([0.0, 0.03, 0.0, 0.0, 0.0], extra=("--sag_ff", "0"))   # joint2 ~7 pulses back
     steps = [ln["step"] for ln in lines]
     assert rc == 0, lines[-3:]
     aims = [ln for ln in lines if ln["step"] == "aim"]
@@ -148,6 +148,45 @@ def test_aim_and_pass_take_out_a_joint2_sag():
     assert passes and max(abs(p["side_mm"]) for p in passes[len(passes) // 2:]) < 1.5
     assert "done" in steps and fake.laser is False
     assert all(ln["how"] in ("beam", "camera") for ln in aims + passes)   # the seam was found in every look
+
+
+def test_sag_feed_forward_aims_before_the_first_look():
+    """--sag_ff (default): joint2's measured sag is put into the command before any look, so the first aim is
+    already closer than without it, and the pass ends on the seam the same."""
+    _, off, _ = run([0.0, 0.03, 0.0, 0.0, 0.0], extra=("--sag_ff", "0"))
+    rc, on, fake = run([0.0, 0.03, 0.0, 0.0, 0.0])
+    assert rc == 0, on[-3:]
+    first = lambda L: abs([ln for ln in L if ln["step"] == "aim"][0]["side_mm"])      # noqa: E731
+    assert first(on) < 0.6 * first(off)
+    passes = [ln for ln in on if ln["step"] == "pass" and ln["seen"]]
+    assert passes and max(abs(p["side_mm"]) for p in passes[len(passes) // 2:]) < 1.5
+    assert all("ff_mm" in p and "need_mm" in p for p in passes)
+
+
+def test_lsq_with_sag_feed_forward_follows_a_step_the_line_cannot():
+    """12/20 runs 9, 10: the needed correction stepped by 8~10 mm right of the middle where joint2's sag went from
+    -4 to 0 deg. Here: need = 3 mm - 0.87 * shift, the shift -18 mm, then 0 over 6 cm. With the shift fed, the
+    command stays within 1 mm of the need after the start; the line alone is off by several mm at the step."""
+    seam = jig()
+    d = seam_axes(seam)[0]
+    a = np.arange(0.0, 0.40, 0.002)
+    shift = np.interp(a, [0.0, 0.22, 0.28, 0.40], [-0.018, -0.018, 0.0, 0.0])
+    need = 0.003 - 0.87 * shift
+    errs = {}
+    for ff in (0.0, 0.87):
+        c = wf.LsqCorrector(seam, sag_ff=ff, limit=0.1, gate=0.15)
+        cmd = []
+        for k in range(len(a)):
+            c.feed(shift[max(k - 1, 0)])
+            c.offset_at(seam.a + d * a[k])
+            cmd.append(c.total)
+            j = k - 1                                               # the look of the row before arrives now
+            if j >= 0:
+                c.applied, c.shift = cmd[j], shift[j]
+                c.update(seam.a + d * a[j] + seam_axes(seam)[1] * (cmd[j] - need[j]))
+        errs[ff] = np.abs(np.array(cmd) - need)[a > 0.03]
+    assert errs[0.87].max() < 0.001
+    assert errs[0.0].max() > 0.004
 
 
 def test_unmeasured_sag_is_seen_in_the_same_picture():
