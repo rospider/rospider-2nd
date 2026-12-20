@@ -141,11 +141,20 @@ def parse():
     ap.add_argument("--lsq_local_n", type=int, default=4,
                     help="add the median of the last N looks' distance from the line when over --lsq_local_min_mm "
                          "(12/20: the arm jumped 7~9 mm at once; replay of runs 9-13: 5 mm hits 153 -> 166 of 172); 0 = off")
+    ap.add_argument("--ik_rest_w", default="0,0.2,1,0.2",
+                    help="pass IK: how hard joints 1-4 are pulled back to the pass's start pose. 12/20: '0,10,0.2,0.2' "
+                         "holds joint2 (it then never turns round in the middle, where its play flips) and lets the "
+                         "elbow take the reach")
     ap.add_argument("--look_delay_s", type=float, default=0.35,
                     help="a picture shows the command sent this long before it (12/20 run 14: a 10 mm step of the "
                          "command showed 3 rows later; taken as there at once, the needed correction came out 10 mm "
                          "too big and the line overshot 6 mm. Replay of runs 11-14: 3-4 rows best)")
     ap.add_argument("--lsq_local_min_mm", type=float, default=2.0)
+    ap.add_argument("--sag2_moving_deg", type=float, default=-3.8,
+                    help="joint2's sag while the arm moves left->right in the left half (runs 9-15: -3.6..-4.1; at "
+                         "rest -1). Used for the sag feed-forward at the aim and the first --sag2_moving_rows rows, "
+                         "while the reads still show the resting sag (run 15: the start 2 cm 9-13 mm short); 0 = off")
+    ap.add_argument("--sag2_moving_rows", type=int, default=15)
     ap.add_argument("--sag_ff_rate_mm_s", type=float, default=20.0, help="most that sag part changes per second")
     ap.add_argument("--lsq_deadband_mm", type=float, default=0.4, help="changes smaller than this are not sent (no servo dither)")
     ap.add_argument("--trt", default="", help="TensorRT engine folder (Jetson host's onnxruntime): YOLO in ~24 ms instead of ~0.6 s; empty = CPU/CUDA")
@@ -960,12 +969,16 @@ def main():
 
         tip0 = pl.tip[k0]
         q_rest = q_now.copy()                                 # ik_soft pulls joint2..4 back toward this pose
+        w_rest = tuple(float(v) for v in args.ik_rest_w.split(","))
         ff_on = isinstance(corr, LsqCorrector) and args.sag_ff > 0
 
-        def sag_shift(q):
-            """the beam's side shift [m] that joint2's last measured sag makes at q (see LsqCorrector)"""
+        def sag_shift(q, start=False):
+            """the beam's side shift [m] that joint2's last measured sag makes at q (see LsqCorrector); start:
+            at least --sag2_moving_deg (the sag it will have once moving)"""
             dq = np.zeros(len(q))
             dq[1] = getattr(io, "sag_good", io.sag)[1]
+            if start and args.sag2_moving_deg:
+                dq[1] = min(dq[1], math.radians(args.sag2_moving_deg))
             return float((arm.fk(np.asarray(q, float) + dq)[0] - arm.fk(q)[0]) @ corr.s_ax)
 
         def total():
@@ -973,13 +986,13 @@ def main():
 
         def ik(p, q):
             return arm.ik_soft(p, pl.pitch, q, rest=q_rest, w_pitch=args.ik_pitch_w,
-                                pitch_tol_deg=args.ik_pitch_tol) if args.ik == "soft" else arm.ik(p, pl.pitch, q)
+                                pitch_tol_deg=args.ik_pitch_tol, w_rest=w_rest) if args.ik == "soft" else arm.ik(p, pl.pitch, q)
         corr.step = args.aim_step
         corr.gain = args.gain
         for it in range(args.aim_iters):
             io.spin(args.settle)                              # let the arm stop shaking before it is measured
             if ff_on and it == 0:                             # joint2's sag known before any look: aim with it
-                corr.feed(sag_shift(q_now))
+                corr.feed(sag_shift(q_now, start=True))
                 q_new, ok = ik(tip0 + corr.offset, q_now)
                 if ok and abs(corr.ff) > 0.001:
                     io.send(servos.pulses(q_new), 0.5, q_new)
@@ -1001,7 +1014,7 @@ def main():
             if hasattr(corr, "applied"):
                 corr.applied = total()
             if ff_on:
-                corr.shift = sag_shift(q_now)
+                corr.shift = sag_shift(q_now, start=True)
             rec = corr.seek(info["seek"]) if info["how"] == "seek" else corr.update(sp)
             if hasattr(corr, "target_at") and rec.get("seen"):
                 corr.side = corr.target_at(tip0)
@@ -1067,7 +1080,7 @@ def main():
                 if ph != PASS:
                     break
                 if ff_on:
-                    corr.feed(sag_shift(q_now))
+                    corr.feed(sag_shift(q_now, start=k < args.sag2_moving_rows))
                 off = corr.offset_at(tip) if hasattr(corr, "offset_at") else corr.offset
                 q_new, ok = ik(tip + off, q_now)
                 q_now = q_new if ok else q_now
@@ -1089,7 +1102,7 @@ def main():
                     if hasattr(corr, "applied"):
                         corr.applied = cc
                     if ff_on:
-                        corr.shift = sag_shift(q_now)
+                        corr.shift = sag_shift(q_now, start=k < args.sag2_moving_rows)
                     rec = corr.seek(info["seek"]) if info["how"] == "seek" else corr.update(sp)
                     out(step="pass", row=k, spot=sp, sag_deg=np.degrees(io.sag), **{**info, **rec},
                         imu=io.imu_take() if hasattr(io, "imu_take") else None)

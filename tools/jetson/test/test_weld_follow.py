@@ -131,7 +131,9 @@ def run(sag, dist=0.10, extra=(), measured=True):
     wf.RosIO = lambda: fake
     wf.detect = lambda *a, **k: (seam, [])
     sys.argv = ["weld_follow.py", "--urdf", URDF, "--servos", SERVOS, "--dist", str(dist),
-                "--expected", "0.345,0.05,0.088", "--max_len", "0.06", "--save", "", *(() if "THREAD" in os.environ else ("--sync_looks",)), *extra]
+                "--expected", "0.345,0.05,0.088", "--max_len", "0.06", "--save", "",
+                "--sag2_moving_deg", "0",                         # the real robot's moving sag, not this fake's
+                *(() if "THREAD" in os.environ else ("--sync_looks",)), *extra]
     buf = io.StringIO()
     with redirect_stdout(buf):
         rc = wf.main()
