@@ -1,6 +1,6 @@
 #!/bin/bash
 # fake board + rsp_hw + weld_run --sit-now through weld_ros (normal, then e-stop midway)
-# docker run --rm -v ~/project/rospider:/home/dev/rospider:ro -v <dir with weld_ros.py and deploy/>:/t rospider-env:ros bash /t/weld_ros_fake.sh
+# docker run --rm -v ~/project/rospider:/home/dev/rospider:ro -v <dir with weld_ros.py, choi_ros.py, rosboard.py and deploy/>:/t rospider-env:ros bash /t/weld_ros_fake.sh
 source /opt/ros/humble/setup.bash
 source /home/dev/rospider/ws/install/setup.bash 2>/dev/null
 export PYTHONPATH=/home/dev/rospider/src/rsp_hw:$PYTHONPATH

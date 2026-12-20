@@ -6,7 +6,7 @@ repositories:
   rospider-rl:
     type: git
     url: https://github.com/rospider/rospider-rl.git
-    version: 649af6ba2bb5b44402f177520274af11ab74f812
+    version: c6b9e663117c7595b44b5764dc501b5b23f9366d
   hiwonder-rospider:
     type: git
     url: https://github.com/Hiwonder/ROSpider.git
