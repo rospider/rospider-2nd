@@ -172,7 +172,37 @@ function renderSteps() {
   else if (c.mode === "limp") h = `<b class="warn">힘 빠짐</b><span class="mut">— 로봇을 받친 채 기본자세를 누르세요</span>`;
   else h = `<b>자세 모름</b><span class="mut">— 로봇을 받친 채 기본자세를 누르세요</span>`;
   setHTML($("hint"), h);
+  renderWeld();
 }
+
+// 12/21 (user: "용접 시작 버튼하나 넣어줘 보행 옆에"): POST /weld runs choi's weld_run.py on the Jetson host
+// (tools/jetson/weld_listener.py); /state weld {running, rc, started, log} (null: no listener). E-stop stops it.
+let weldWas = null, weldMsg = null, weldMsgT = 0;
+function renderWeld() {
+  const b = $("weld-btn"), w = S.weld, c = S.ctl || {};
+  if (!b) return;
+  const run = !!(w && w.running);
+  if (weldWas === true && w && !run) { weldMsg = w.rc === 0 ? "완료" : `실패(${w.rc})`; weldMsgT = Date.now(); }
+  if (w) weldWas = run;
+  const flash = weldMsg && Date.now() - weldMsgT < 8000;
+  const why = S.estop ? "비상 정지 중" : isWalking() ? "보행 중: 기본자세 먼저" : null;
+  b.disabled = run || !!why;
+  b.className = "act" + (run ? " here" : why ? " lock" : "");
+  b.title = w && w.log ? `로그: ${w.log}` : (why || "");
+  setHTML(b.querySelector(".b"), why && !run ? LOCK : icon("zap"));
+  setHTML(b.querySelector(".l"), run ? "용접 중…" : flash ? `용접 ${weldMsg}` : "용접 시작");
+  setHTML(b.querySelector("small"), run ? "비상 정지(STOP)로 멈춤" : why ? esc(why) : !w ? "실행기 꺼짐" : "레이저 · 기본자세에서");
+}
+$("weld-btn").onclick = async () => {
+  if (!await ask({ title: "용접을 시작할까요?", body: "레이저가 켜집니다. 로봇이 기본자세이고 용접판 앞에 있나요?",
+                   ok: "용접 시작", level: "warn", iconName: "zap" })) return;
+  try {
+    const r = await fetch("/weld", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    const j = await r.json();
+    if (!j.ok) toast(`용접 안 됨: ${j.why}`, "warn", 7000);
+    else { S.weld = j.weld; renderWeld(); }
+  } catch (e) { toast("로봇에 보내지 못했습니다. 연결을 확인하세요.", "bad", 6000); }
+};
 function setHTML(el, html) { if (el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; } }
 
 async function doMode(d) {

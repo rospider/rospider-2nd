@@ -69,6 +69,11 @@ container shares the host's network). Its state is read every second into /state
 it is on (the weld program switched it on, or the page's button), /camera.jpg is the viewer's picture with the seam,
 its start S and end E drawn; otherwise the plain camera. POST /seam {"on": bool} is the button (the viewer's
 "manual" switch); the weld program's switch is its own and the button does not turn it off.
+Weld button (12/21, user: "용접 시작 버튼하나 넣어줘 보행 옆에"): weld_url [http://127.0.0.1:8092; "" off] is
+tools/jetson/weld_listener.py on the Jetson host, which runs choi's weld_run.py through weld_ros.py (rsp_hw keeps
+the board). POST /weld starts it (refused while walking, standing up, in e-stop or already welding); its state is
+read every second into /state "weld" {running, rc, started, log} (null: no listener). The e-stop also sends it
+/weld/stop (SIGINT), on top of rosboard's own /rsp/stop.
 """
 from __future__ import annotations
 
@@ -77,6 +82,7 @@ import math
 import os
 import threading
 import time
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -142,6 +148,7 @@ class Dashboard(Node):
         p("torque_topic", "/rsp/hw/torque")
         p("legs_armed", False)
         p("seam_url", "http://127.0.0.1:8090")
+        p("weld_url", "http://127.0.0.1:8092")
         g = lambda n: self.get_parameter(n).value  # noqa: E731
         self.limits = [float(v) for v in g("limits")]
         self.cmd_timeout = float(g("cmd_timeout"))
@@ -247,6 +254,9 @@ class Dashboard(Node):
         self.seam_url, self.seam = str(g("seam_url")).rstrip("/"), None
         if self.seam_url:
             threading.Thread(target=self._seam_poll, daemon=True).start()
+        self.weld_url, self.weld = str(g("weld_url")).rstrip("/"), None
+        if self.weld_url:
+            threading.Thread(target=self._weld_poll, daemon=True).start()
         self.server = ThreadingHTTPServer((g("bind"), int(g("port"))), self._handler())
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.note(f"dashboard on http://{g('bind')}:{g('port')} (commands -> {g('cmd_topic')})")
@@ -432,6 +442,8 @@ class Dashboard(Node):
         self.pub_stop.publish(Bool(data=on))
         if on:
             self.pub_arm_stop.publish(Bool(data=True))
+            if self.weld and self.weld.get("running"):   # rosboard stops it on /rsp/stop too; SIGINT as well
+                threading.Thread(target=self._weld_stop, daemon=True).start()
             t = Twist()
             self.pub_cmd.publish(t)
             # 12/06 (user: "비상정지도 일단 무조건 토크끄기로"): the emergency stop also cuts the servo torque,
@@ -643,6 +655,63 @@ class Dashboard(Node):
         self.seam = json.loads(body)
         return True, None
 
+    # ---- weld button (weld_listener.py on the host, weld_url)
+    def _weld_call(self, path: str, post: bool = False, timeout: float = 1.0):
+        req = urllib.request.Request(self.weld_url + path, data=b"{}" if post else None,
+                                     headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.status, json.loads(r.read() or b"{}")
+        except urllib.error.HTTPError as e:           # 409 carries the reason
+            return e.code, json.loads(e.read() or b"{}")
+
+    def _weld_poll(self):
+        was = None
+        while True:
+            try:
+                code, st = self._weld_call("/weld")
+                st = st if code == 200 else None
+            except Exception:                         # noqa: BLE001  (no listener: null on the page)
+                st = None
+            run = bool(st and st.get("running"))
+            if was and not run and st is not None:
+                rc = st.get("rc")
+                self.note("용접 완료" if rc == 0 else f"용접 실패 (종료코드 {rc}) — {st.get('log')}")
+            was = run if st is not None else None
+            self.weld = st
+            time.sleep(1.0)
+
+    def _weld_stop(self):
+        try:
+            self._weld_call("/weld/stop", post=True)
+            self.note("용접 중단 (SIGINT)")
+        except Exception:                             # noqa: BLE001
+            pass
+
+    def web_weld(self):
+        if not self.weld_url:
+            return False, "용접 실행기 주소(weld_url)가 비어 있음"
+        with self.lock:
+            estop = self.s["estop"]
+        if estop:
+            return False, "비상 정지 중"
+        if self.mode in WALKS:
+            return False, "보행 중: 기본자세를 먼저 누르세요"
+        if self.mode in ("standing", "settling"):
+            return False, "자세를 바꾸는 중: 기본자세 도착 뒤에"
+        if self.weld and self.weld.get("running"):
+            return False, "이미 용접 중"
+        try:
+            code, j = self._weld_call("/weld/start", post=True, timeout=3.0)
+        except Exception:                             # noqa: BLE001
+            return False, "용접 실행기가 꺼져 있음 (젯슨 호스트에서 tools/jetson/weld_listener.py)"
+        if j.get("weld") is not None:
+            self.weld = j["weld"]
+        if code != 200:
+            return False, j.get("why") or f"용접 실행기 응답 {code}"
+        self.note(f"용접 시작 — 로그 {self.weld.get('log') if self.weld else ''}")
+        return True, None
+
     # ---- the page's view of the robot
     def snapshot(self) -> dict:
         now = time.monotonic()
@@ -666,7 +735,7 @@ class Dashboard(Node):
                     "estop": s["estop"], "cmd_sent": s["cmd_sent"], "joints": joints, "age": age,
                     "camera_age": None if self.jpeg is None else round(now - self.jpeg_t, 2),
                     "depth_age": None if self.djpeg is None else round(now - self.djpeg_t, 2),
-                    "depth": self.depth_stats, "depth_range": self.depth_range, "seam": self.seam,
+                    "depth": self.depth_stats, "depth_range": self.depth_range, "seam": self.seam, "weld": self.weld,
                     "limits": self.limits, "polling": self.srv_client is not None or now - self.hw_t < 5.0, "log": s["log"][-30:],
                     "ctl": {"mode": self.mode, "can": self.can(), "policy": self.policy_name, "armed": self.legs_armed,
                             "gait": "walk_gait" in self.mode_runner,
@@ -735,6 +804,10 @@ class Dashboard(Node):
                 elif self.path == "/estop":
                     node.web_estop(bool(data.get("on", True)))
                     self._send(200, b'{"ok": true}', "application/json")
+                elif self.path == "/weld":
+                    ok, why = node.web_weld()
+                    self._send(200 if ok else 409, json.dumps({"ok": ok, "why": why, "weld": node.weld}).encode(),
+                               "application/json")
                 elif self.path == "/seam":
                     ok, why = node.web_seam(bool(data.get("on", True)))
                     self._send(200 if ok else 409, json.dumps({"ok": ok, "why": why, "seam": node.seam}).encode(),
