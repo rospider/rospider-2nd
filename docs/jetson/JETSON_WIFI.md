@@ -73,3 +73,13 @@ ssh ubuntu@192.168.55.1         # USB-C
 - **Tailscale:** 접속 뒤에도 "logged out"으로 멈춰 있었습니다. 부팅 때 네트워크가 없어 첫 접속(IPv6)이 실패한 채로 남아 있었기 때문입니다. `sudo systemctl restart tailscaled`를 하자 `rospider` 100.109.14.82로 돌아왔고, PC에서 Tailscale과 학교 망 SSH가 모두 됩니다. 다음 부팅에도 같은 일이 생길 수 있어서, 사용자 요청(12/11)으로 `run`에 한 단계를 넣었습니다. 와이파이에 붙은 뒤 `tailscale status`가 실패하면 `tailscaled`를 다시 시작합니다. 젯슨의 `/usr/local/sbin/rsp-wifi-client`도 이 판으로 바꿨습니다(저장소본과 같음).
 - 상태 경고 `connmark` 모듈 없음(iptables)은 젯슨 커널 쪽 문제로, 접속에는 영향이 없습니다.
 - **재부팅 확인 (12/11 14:30):** 부팅 약 45초 뒤 `restored rsp-hansung from /etc/rsp-wifi-client.d`가 찍혔고, 8초 뒤 10.30.13.147로 붙었습니다. 재부팅 약 3분 뒤 PC에서 Tailscale SSH가 됐습니다. 이번에는 Tailscale이 스스로 붙어서 재시작 단계는 돌지 않았습니다. 시계는 RTC에 넣은 값이 남아 있었고 NTP로도 맞춰졌습니다. 보드 드라이버는 뜨지 않았습니다(로봇은 움직이지 않음).
+
+## 공식 `wifi.service`를 끔 (2026-12-21, 사용자: "제조사 WIFI 비활성화 시켜")
+
+- **증상:** 12/20 밤과 12/21 0시쯤, 젯슨 전원을 다시 켜면 와이파이, Tailscale, USB 어느 쪽으로도 들어가지지 않았습니다. USB로 들어가 보면 `wlan0`이 공식 핫스팟 `WN-25042732`에 있었습니다. 우리 `rsp-wifi-client`가 학교 와이파이에 붙은 뒤 약 14초 지나 공식 `wifi.py`가 핫스팟을 다시 만들어 가져갔습니다. 그때마다 USB로 들어가 우리 서비스를 다시 실행했습니다.
+- **한 것(USB, 192.168.55.1):** `sudo systemctl disable --now wifi.service`를 실행했습니다. `multi-user.target.wants`의 링크만 지웠고, `wifi.py`와 서비스 파일은 그대로입니다. 그 뒤 `sudo systemctl restart rsp-wifi-client.service`로 `rsp-hansung`에 10.30.13.147/22로 다시 붙었고, PC에서 학교 망 SSH가 됩니다.
+- **바뀌는 것:**
+  - 부팅 때 공식 핫스팟이 켜지지 않습니다. 같은 서비스가 하던 프로필 지우기(`rm /etc/NetworkManager/system-connections/*`)도 더는 일어나지 않습니다.
+  - 공식 앱이 핫스팟으로 붙는 기능은 쓸 수 없습니다. `button_scan.py`, `find_device.py`, `remote.py`는 따로 떠 있어서 그대로입니다.
+  - 우리 `rsp-wifi-client`는 "핫스팟이 켜진 뒤"를 기다리다가 시간이 지나면 접속합니다. 다음 부팅에서 걸리는 시간은 아직 재 보지 않았습니다.
+- **되돌리기:** `sudo systemctl enable --now wifi.service`
